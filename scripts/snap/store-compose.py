@@ -21,7 +21,7 @@ PICTURES = [
      "Ofiste anında yazışın", "Instant messaging for your office"),
     ("files", "pages", [("en-files", "Sophie · Sales", 170, 45), ("en-roster", "KobiChat", 1390, 110)],
      "Dosyayı sürükleyin, gitsin", "Drag, drop, sent"),
-    ("board", "edit", [("tr-board", None, None, None), ("tr-roster-open", "KobiChat", 1420, 110)],
+    ("board", "edit", [("tr-board", None, None, None), ("tr-roster-open", "KobiChat", 1300, 110)],
      "Duyurular, menü ve kısayollar tek panoda", "Notices, menu and links on one shared board"),
     ("urgent", "signature", [("en-shock", None, 0, 0)],
      "Acil bildirimi herkes görsün", "Urgent notices everyone will see"),

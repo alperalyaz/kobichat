@@ -39,3 +39,14 @@ denemelerini çalıştırır.
 - Anahtarı kaybolan kişi için sunucu bilgisayarında Ayarlar > Kimlik izinleri > İzin ver.
 - Trafik şifreli değildir. Ağı dinleyen ya da sahte sunucu kuran biri mesajları görebilir.
 - Görünen ad serbesttir; biri aynı adı seçebilir, ama eski yazışmaya erişemez.
+
+## Durum (2026-12-30)
+Mağazaya yüklenmedi, `kobichat` adı kaydedilmedi. Denenen paket: GitHub çalışması 52778832199,
+sha256 `dff9b9ecd9f9f0c4bdee67d3e8da65f72634bfc0b9d92a76a45394da09d90dd5`.
+
+Yükleme yalnızca açık onayla: `scripts/snap/store-login.py` (girişi hesap sahibi yapar), sonra bu iki
+değer `snap/edge-release.txt` dosyasına `run:` ve `sha256:` olarak yazılır (`snap-edge.yml` çalışır).
+
+Denenmedi: gerçek masaüstünde tepsi simgesi, ses, oturum açılışında başlama ve Wayland.
+
+Görseller: `try-linux.mjs store` + `store-compose.py` → `store-pictures/`.
