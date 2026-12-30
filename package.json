@@ -30,7 +30,8 @@
     "release:win:local": "node scripts/run-release-win.cjs",
     "clean:release-store": "node scripts/clean-release-store.cjs",
     "release:store": "node scripts/run-release-store.cjs",
-    "dist:linux": "npm run build && electron-builder --linux deb --x64 --publish never"
+    "dist:linux": "npm run build && electron-builder --linux deb --x64 --publish never",
+    "dist:snap": "npm run build && electron-builder --linux dir --x64 --publish never -c.electronVersion=45.8.3 -c.directories.output=release-snap"
   },
   "dependencies": {
     "cors": "^2.8.5",

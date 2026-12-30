@@ -432,7 +432,11 @@ function RosterApp({ settingsOnly = false }) {
   /** Sunucu bu bilgisayarın kimlik anahtarını tanımadı; sunucu bilgisayarından izin bekleniyor. */
   const [identityRejected, setIdentityRejected] = useState(false);
   const joinRef = useRef(null);
+  const [isSnap, setIsSnap] = useState(false);
+  const [autoStart, setAutoStart] = useState(true);
   const uploadTokenRef = useRef("");
+  const isSnapRef = useRef(false);
+  const discoveryDeclinedRef = useRef(false);
   const [displayName, setDisplayName] = useState(() => MESSAGES.tr.defaultUserName);
   const [settingsDisplayName, setSettingsDisplayName] = useState("");
   const [profileImage, setProfileImage] = useState("");
@@ -713,6 +717,11 @@ function RosterApp({ settingsOnly = false }) {
     const first = list[0];
     const u = new URL(first.socketUrl);
     const host = u.hostname;
+    /** Mağazadan kuran kişi yabancı bir ağda olabilir; bulunan sunucuya sormadan bağlanılmaz. */
+    if (isSnapRef.current && !window.confirm(tRef.current("discoverConfirm", { host }))) {
+      discoveryDeclinedRef.current = true;
+      return false;
+    }
     const port = parseInt(String(u.port || "3847"), 10);
     await window.kobiChat.saveSettings({ remoteHost: host, remotePort: port });
     setBaseUrl(normalizeBase(first.socketUrl));
@@ -750,6 +759,8 @@ function RosterApp({ settingsOnly = false }) {
         const s = await window.kobiChat.getSettings();
         const cfg = await window.kobiChat.getConfig();
         if (cancelled) return;
+        setIsSnap(Boolean(cfg.isSnap));
+        setAutoStart(s.autoStart !== false);
         setDisplayName(clampDisplayName(s.displayName || cfg.displayName) || t("defaultUserName"));
         setProfileImage(String(s.profileImage || cfg.profileImage || ""));
         if (s.clientUuid) setClientUuid(s.clientUuid);
@@ -792,6 +803,7 @@ function RosterApp({ settingsOnly = false }) {
       }
       const s = await window.kobiChat.getSettings();
       const cfg = await window.kobiChat.getConfig();
+      isSnapRef.current = Boolean(cfg.isSnap);
       setDisplayName(clampDisplayName(s.displayName || cfg.displayName) || t("defaultUserName"));
       setProfileImage(String(s.profileImage || cfg.profileImage || ""));
       if (s.clientUuid) setClientUuid(s.clientUuid);
@@ -831,8 +843,8 @@ function RosterApp({ settingsOnly = false }) {
       const list = await window.kobiChat.discoverLan();
       if (cancelled) return;
 
-      if (list?.length > 0) {
-        await applyDiscoveryFirst(list, "found_auto");
+      if (list?.length > 0 && (await applyDiscoveryFirst(list, "found_auto"))) {
+        // sunucu kaydedildi
       } else if (savedRemoteHost) {
         setBaseUrl(normalizeBase(`http://${savedRemoteHost}:${savedRemotePort}`));
         setDiscoverInfo({
@@ -901,7 +913,7 @@ function RosterApp({ settingsOnly = false }) {
 
     const id = setInterval(() => {
       void (async () => {
-        if (!window.kobiChat) return;
+        if (!window.kobiChat || discoveryDeclinedRef.current) return;
         const st = await window.kobiChat.getSettings();
         if (st.serverMode === "local") return;
         const list = await window.kobiChat.discoverLan();
@@ -2751,6 +2763,22 @@ function RosterApp({ settingsOnly = false }) {
                         </div>
                       </div>
                     ) : null}
+                  </div>
+                ) : null}
+
+                {isSnap ? (
+                  <div className="settings-card">
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={autoStart}
+                        onChange={(e) => {
+                          setAutoStart(e.target.checked);
+                          void window.kobiChat.saveSettings({ autoStart: e.target.checked });
+                        }}
+                      />{" "}
+                      {t("autoStartLabel")}
+                    </label>
                   </div>
                 ) : null}
 

@@ -24,6 +24,7 @@ const { createChatServer, DEFAULT_PORT } = require("../server/chat-server.cjs");
 const { openSettingsStore } = require("./settings-store.cjs");
 const { findLanServers } = require("./lan-scan.cjs");
 const { createIdentity } = require("./identity.cjs");
+const { isSnap, serverDataDir, applySnapAutostart } = require("./snap.cjs");
 
 /** Kişi listesini öne getiren genel kısayolun varsayılanı. */
 const DEFAULT_GLOBAL_SHORTCUT = "CommandOrControl+Shift+K";
@@ -429,7 +430,8 @@ function buildConfig() {
     /** Kişi listesini öne getiren genel kısayol + son kayıt denemesinin sonucu. */
     globalShortcut: s.globalShortcut || DEFAULT_GLOBAL_SHORTCUT,
     globalShortcutOk,
-    hostname: os.hostname()
+    hostname: os.hostname(),
+    isSnap
   };
 }
 
@@ -1267,7 +1269,7 @@ function stopChatServer() {
 function startChatServerFromSettings() {
   return new Promise((resolve, reject) => {
     const s = settingsStore.getAll();
-    const dataDir = path.join(app.getPath("userData"), "server-data");
+    const dataDir = serverDataDir(app.getPath("userData"));
     const staticDir = path.join(__dirname, "../dist/web");
     const staticOk = fs.existsSync(path.join(staticDir, "index.html"));
     createChatServer({
@@ -2102,6 +2104,7 @@ if (!app.requestSingleInstanceLock()) {
     settingsStore = await openSettingsStore(app.getPath("userData"));
     normalizeSettingsForVersion(app.getVersion());
     const st = settingsStore.getAll();
+    applySnapAutostart(st.autoStart);
     /**
      * MSIX / Microsoft Store paketinde otomatik başlatma manifest'teki
      * `windows.startupTask` uzantısıyla yapılır (package.json →
@@ -2204,6 +2207,7 @@ if (!app.requestSingleInstanceLock()) {
       if (serverRuntimeChanged) {
         await applyServerMode();
       }
+      if (before.autoStart !== after.autoStart) applySnapAutostart(after.autoStart);
       if (String(before.globalShortcut || "") !== String(after.globalShortcut || "")) {
         applyGlobalShortcut();
       }

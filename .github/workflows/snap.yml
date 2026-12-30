@@ -1,0 +1,79 @@
+# Snap paketini derler ve Ubuntu'da dener. Mağazaya hiçbir şey yüklemez; paket yalnızca artifact olarak kalır.
+name: Snap package
+
+on:
+  push:
+    branches: ['bekleyen/snap*']
+    paths-ignore: ['docs/**', '**.md', 'snap/edge-release.txt', '.github/workflows/snap-edge.yml', 'scripts/snap/store-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snap-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Server tests
+        run: |
+          pids=()
+          for t in identity single-server history; do npm run -s "test:$t" & pids+=($!); done
+          for p in "${pids[@]}"; do wait "$p"; done
+      - name: This version (Electron 22, as in the .deb) and the snap's (Electron 45)
+        run: |
+          npm run dist:snap
+          npx electron-builder --linux dir --x64 --publish never
+      - name: Released version 1.14.0
+        run: |
+          git worktree add /tmp/old 222df92
+          ln -s "$PWD/node_modules" /tmp/old/node_modules
+          cd /tmp/old && npx vite build && npx electron-builder --linux dir --x64 --publish never
+      - run: |
+          mkdir apps
+          mv release-build/linux-unpacked apps/new22
+          mv /tmp/old/release-build/linux-unpacked apps/old
+          cp -a release-snap/linux-unpacked apps/new45
+          tar -cf apps.tar apps
+      - uses: actions/upload-artifact@v4
+        with: { name: apps, path: apps.tar, retention-days: 2 }
+
+  build:
+    needs: apps
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apps }
+      - run: tar -xf apps.tar && mkdir release-snap && mv apps/new45 release-snap/linux-unpacked && rm -rf apps apps.tar
+      - uses: snapcore/action-build@v1
+        id: snapcraft
+      - run: mv "${{ steps.snapcraft.outputs.snap }}" kobichat.snap && sha256sum kobichat.snap
+      - uses: actions/upload-artifact@v4
+        with: { name: kobichat-snap, path: kobichat.snap, if-no-files-found: error, retention-days: 30 }
+      # Mağazanın yüklemede yaptığı denetimler; dışarı bir şey gönderilmez.
+      - name: Store review checks
+        run: |
+          sudo snap install review-tools
+          mkdir -p ~/snap/review-tools/common && cp kobichat.snap ~/snap/review-tools/common/
+          review-tools.snap-review ~/snap/review-tools/common/kobichat.snap
+
+  compat:
+    needs: apps
+    uses: ./.github/workflows/snap-try.yml
+    with: { mode: compat }
+
+  snap:
+    needs: build
+    uses: ./.github/workflows/snap-try.yml
+    with: { mode: snap }

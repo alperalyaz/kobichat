@@ -1,0 +1,89 @@
+# Snap Store paketi. Snapcraft yalnızca `npm run dist:snap` çıktısını (release-snap/linux-unpacked)
+# paketler; önce o çalışmalı. Ayrıntı: docs/snap/README.md
+name: kobichat
+title: KobiChat
+adopt-info: kobichat
+summary: Free office chat on your local network - Ücretsiz yerel ağ sohbeti
+description: |
+  **KobiChat is office chat and file sharing that stays on your local network.** It is completely free: no account, no cloud, no subscription.
+
+  One computer in the office runs the server and the others connect to it. Messages and files are stored on that computer. Windows and Linux computers can use the same server.
+
+  * One-to-one chat with typing and read indicators
+  * File sharing by drag and drop, up to 80 MB per file
+  * Messages for people who are offline are delivered when they connect
+  * One message to several people at once
+  * A shared board: announcements, today's menu, links, exchange rates and urgent notices
+  * Turkish, English, German, French and Spanish
+
+  Setup: on the server computer open Settings and choose "Run server on this PC". On the others enter its IP address. The server uses TCP port 3847.
+
+  KobiChat is made for networks you trust, such as an office. Each person is tied to a key on their own computer, so nobody can connect as someone else. The traffic itself is not encrypted, so do not use it on public Wi-Fi.
+
+  A gift from Hidroteknik Software to the IT ecosystem. Open source (MIT).
+
+  ---
+
+  **KobiChat, yerel ağınızın dışına çıkmayan ofis sohbeti ve dosya paylaşımıdır.** Tamamen ücretsizdir: hesap yok, bulut yok, abonelik yok.
+
+  Ofisteki bir bilgisayar sunucu olur, diğerleri ona bağlanır. Mesajlar ve dosyalar o bilgisayarda durur. Windows ve Linux bilgisayarlar aynı sunucuyu kullanabilir.
+
+  * Yazıyor ve okundu bilgisiyle birebir sohbet
+  * Sürükle bırak ile dosya gönderme, dosya başına en çok 80 MB
+  * Çevrimdışı kişilere yazılanlar, bağlandıklarında iletilir
+  * Aynı mesajı birkaç kişiye birden gönderme
+  * Ortak pano: duyurular, günün menüsü, bağlantılar, döviz kurları ve acil bildirim
+  * Türkçe, İngilizce, Almanca, Fransızca ve İspanyolca
+
+  Kurulum: sunucu olacak bilgisayarda Ayarlar'dan "Bu bilgisayarda sunucu çalışsın" seçeneğini işaretleyin. Diğerlerinde o bilgisayarın IP adresini yazın. Sunucu TCP 3847 portunu kullanır.
+
+  KobiChat, ofis gibi güvendiğiniz ağlar içindir. Her kişi kendi bilgisayarındaki bir anahtara bağlıdır, kimse başkasının yerine bağlanamaz. Ağ trafiği ise şifreli değildir, herkese açık Wi-Fi'da kullanmayın.
+
+  Hidroteknik Yazılım'ın bilişim ekosistemine armağanıdır. Açık kaynak (MIT).
+license: MIT
+website: https://github.com/alperalyaz/kobichat
+source-code: https://github.com/alperalyaz/kobichat
+issues: https://github.com/alperalyaz/kobichat/issues
+contact: software@hidroteknik.com.tr
+
+base: core24
+grade: stable
+confinement: strict
+compression: lzo
+platforms:
+  amd64:
+
+apps:
+  kobichat:
+    # --no-sandbox: Chromium'un kendi sandbox'ı mağazanın yalnızca seçili yayıncılara verdiği izni ister;
+    # snap'in kısıtlaması yine çalışır.
+    # x11: Wayland pencerenin yerini ve genel kısayolu programa bırakmaz (pano çekmecesi, sağ alt köşe).
+    command: app/kobichat --no-sandbox --ozone-platform=x11
+    extensions: [gnome]
+    # electron/snap.cjs bu adla bir dosya yazarsa snapd oturum açılışında başlatır.
+    autostart: kobichat.desktop
+    plugs:
+      - network # sunucuya bağlanma
+      - network-bind # bu bilgisayarda sunucu çalıştırma
+      - home # indirilen dosyalar Belgeler/kobiChat klasörüne
+      - audio-playback # bildirim sesleri
+      - browser-support # Electron'un paylaşılan belleği
+
+plugs:
+  browser-support:
+    allow-sandbox: false
+
+parts:
+  kobichat:
+    plugin: nil
+    source: release-snap/linux-unpacked
+    stage-packages:
+      - libnss3
+      - libnspr4
+      - libasound2t64
+    override-build: |
+      mkdir -p "$CRAFT_PART_INSTALL/app"
+      cp -a . "$CRAFT_PART_INSTALL/app/"
+      rm -f "$CRAFT_PART_INSTALL/app/chrome-sandbox"
+      install -Dm644 "$CRAFT_PROJECT_DIR/LICENSE" "$CRAFT_PART_INSTALL/usr/share/doc/kobichat/LICENSE"
+      craftctl set version="$(sed -n 's/^  "version": "\(.*\)",\?\r\?$/\1/p' "$CRAFT_PROJECT_DIR/package.json")"

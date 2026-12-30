@@ -40,6 +40,7 @@ interface KobiChatApi {
     soundVolume?: number;
     profileImage?: string;
     hostname?: string;
+    isSnap?: boolean;
   }>;
   autoUpdates?: boolean;
   checkUpdatesNow?: () => Promise<{

@@ -1,0 +1,80 @@
+name: Try on Ubuntu
+
+on:
+  workflow_call:
+    inputs:
+      mode: { required: true, type: string }
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DISPLAY: ':99'
+      LANG: tr_TR.UTF-8
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --omit=dev
+      - uses: actions/download-artifact@v4
+        with: { name: apps }
+      - run: tar -xf apps.tar && git worktree add /tmp/old 222df92 && ln -s "$PWD/node_modules" /tmp/old/node_modules
+
+      - name: Desktop tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb openbox xdotool imagemagick x11-utils xdg-user-dirs mousepad pcmanfm \
+            xdg-desktop-portal xdg-desktop-portal-gtk dbus-user-session language-pack-tr fonts-dejavu-core \
+            fonts-noto-color-emoji python3-dbus python3-gi libgtk-3-0t64 libnss3 libasound2t64
+          sudo locale-gen tr_TR.UTF-8
+
+      - name: User session, virtual screen
+        run: |
+          sudo loginctl enable-linger "$USER"
+          sleep 3
+          export XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> "$GITHUB_ENV"
+          mkdir -p ~/.config/xdg-desktop-portal out
+          printf '[preferred]\ndefault=gtk\n' > ~/.config/xdg-desktop-portal/portals.conf
+          xdg-user-dirs-update --force; cat ~/.config/user-dirs.dirs
+          systemd-run --user --unit=xvfb Xvfb :99 -screen 0 1920x1080x24
+          sleep 2
+          systemctl --user set-environment DISPLAY=:99 LANG=tr_TR.UTF-8
+          systemd-run --user --unit=openbox openbox
+          systemd-run --user --unit=portal-gtk -E DISPLAY=:99 -E XDG_CURRENT_DESKTOP=GNOME /usr/libexec/xdg-desktop-portal-gtk
+          sleep 1
+          systemd-run --user --unit=portal -E DISPLAY=:99 -E XDG_CURRENT_DESKTOP=GNOME /usr/libexec/xdg-desktop-portal
+          sleep 1
+
+      - uses: actions/download-artifact@v4
+        if: inputs.mode == 'snap'
+        with: { name: kobichat-snap }
+      - name: Install the snap
+        if: inputs.mode == 'snap'
+        run: |
+          sudo snap install --dangerous ./kobichat.snap
+          { snap list; snap connections kobichat; cat /var/lib/snapd/desktop/applications/kobichat_kobichat.desktop; } | tee out/snap-kurulum.txt
+
+      - name: Try it
+        run: |
+          export XDG_CURRENT_DESKTOP=GNOME OUT="$PWD/out" OLD_SRC=/tmp/old
+          export NEW22="$PWD/apps/new22" NEW45="$PWD/apps/new45" OLD="$PWD/apps/old"
+          node scripts/snap/try-linux.mjs ${{ inputs.mode }}
+
+      - name: Denials
+        if: always()
+        run: |
+          sudo journalctl -k --no-pager | grep -i DENIED | grep -i kobichat > out/denials.txt || true
+          sed -E 's/.*apparmor=/apparmor=/; s/pid=[0-9]+//' out/denials.txt | sort | uniq -c | sort -rn | head -40
+          sudo journalctl --user-unit portal --user-unit portal-gtk --no-pager 2>/dev/null | tail -20 || true
+          cat out/*-results.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: try-${{ inputs.mode }}, path: out, retention-days: 7 }

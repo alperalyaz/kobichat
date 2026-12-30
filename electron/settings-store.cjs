@@ -61,6 +61,8 @@ const DEFAULTS = {
   lastRunVersion: "",
   /** Bir kez true yapıldıktan sonra oturum açılışında başlatmayı tekrar zorlamaz */
   loginItemSetupDone: false,
+  /** Oturum açılınca başlat (yalnızca snap; diğer paketler bunu kendisi ayarlar). */
+  autoStart: true,
   /**
    * Kişi listesini öne getiren genel (global) kısayol — Electron accelerator
    * biçiminde. Bazı uygulamalarla çakışabildiği için kullanıcı değiştirebilir.
@@ -145,7 +147,7 @@ async function openSettingsStore(userDataPath) {
       if (raw === "true" || raw === "1" || raw === true) return true;
       return false;
     }
-    if (k === "clusterMode") {
+    if (k === "clusterMode" || k === "autoStart") {
       if (raw === "false" || raw === "0" || raw === false) return false;
       return true;
     }

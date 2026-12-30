@@ -303,6 +303,10 @@ function AppsCard({ t, apps, onNotice, onEdit }) {
       onNotice(t("boardAppLocalDesktopOnly"));
       return;
     }
+    if ((await window.kobiChat.getConfig()).isSnap) {
+      onNotice(t("boardAppLocalSnap"));
+      return;
+    }
     let p = readLocalAppPath(app.id);
     if (!p) p = await pick(app);
     if (!p) return;

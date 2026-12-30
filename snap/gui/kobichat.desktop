@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=KobiChat
+GenericName=Office Chat
+GenericName[tr]=Ofis Sohbeti
+Comment=Chat and share files on your local network
+Comment[tr]=Yerel ağınızda yazışın ve dosya paylaşın
+Exec=kobichat
+Icon=${SNAP}/meta/gui/icon.png
+Terminal=false
+Categories=Network;InstantMessaging;
+Keywords=chat;office;lan;message;sohbet;mesaj;ofis;
+StartupWMClass=kobichat
