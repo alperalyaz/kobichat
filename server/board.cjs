@@ -125,9 +125,51 @@ function ownAddresses() {
   return set;
 }
 
+/** Bu sunucunun kendi adları; ek adlar KOBICHAT_ALLOWED_HOSTS ile (virgülle ayrılmış) verilebilir. */
+function isOwnHostname(raw) {
+  const name = String(raw || "").trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!name) return false;
+  if (ownAddresses().has(name)) return true;
+  const host = String(os.hostname() || "").toLowerCase();
+  const extra = String(process.env.KOBICHAT_ALLOWED_HOSTS || "")
+    .split(",")
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+  return [host, `${host}.local`, ...extra].includes(name);
+}
+
+function hostnameOfUrl(raw) {
+  try {
+    return new URL(raw).hostname;
+  } catch {
+    return "";
+  }
+}
+
+function isElectronClient(headers) {
+  return /\bElectron\//.test(String(headers?.["user-agent"] || ""));
+}
+
+/**
+ * Tarayıcıda açılmış yabancı bir web sayfası sunucuya istek atamasın. Uygulama pencereleri
+ * file:// kökenlidir ("null" olarak da görünür); aynı kökeni taklit eden sayfalar Electron değildir.
+ */
+function isAllowedOrigin(headers) {
+  const origin = String(headers?.origin || "").trim();
+  if (!origin) return true;
+  if (origin === "null" || origin.startsWith("file://")) return isElectronClient(headers);
+  return isOwnHostname(hostnameOfUrl(origin));
+}
+
+/** Pano düzenleme ve kimlik onayı yalnızca sunucunun çalıştığı bilgisayardan yapılır. */
+function isServerMachineRequest(address, headers) {
+  const addr = normalizeAddr(address);
+  if (!addr || !ownAddresses().has(addr) || !isAllowedOrigin(headers)) return false;
+  return isElectronClient(headers) || isOwnHostname(hostnameOfUrl(`http://${headers?.host || ""}`));
+}
+
 function isServerMachineSocket(socket) {
-  const addr = normalizeAddr(socket?.handshake?.address);
-  return Boolean(addr) && ownAddresses().has(addr);
+  return isServerMachineRequest(socket?.handshake?.address, socket?.handshake?.headers);
 }
 
 function fetchJson(url, timeoutMs) {
@@ -373,4 +415,4 @@ function attachBoard({ db, saveDb, io }) {
   return { onConnection, start, stop };
 }
 
-module.exports = { attachBoard };
+module.exports = { attachBoard, isAllowedOrigin, isServerMachineRequest };

@@ -23,6 +23,7 @@ const {
 const { createChatServer, DEFAULT_PORT } = require("../server/chat-server.cjs");
 const { openSettingsStore } = require("./settings-store.cjs");
 const { findLanServers } = require("./lan-scan.cjs");
+const { createIdentity } = require("./identity.cjs");
 
 /** Kişi listesini öne getiren genel kısayolun varsayılanı. */
 const DEFAULT_GLOBAL_SHORTCUT = "CommandOrControl+Shift+K";
@@ -2189,6 +2190,8 @@ if (!app.requestSingleInstanceLock()) {
     });
 
     ipcMain.handle("kobichat:config", () => buildConfig());
+    const signJoin = createIdentity(app.getPath("userData"));
+    ipcMain.handle("kobichat:sign-join", (_e, nonce) => signJoin(settingsStore.getAll().clientUuid, nonce));
     ipcMain.handle("kobichat:app-version", () => app.getVersion());
     ipcMain.handle("kobichat:settings:get", () => settingsStore.getAll());
     ipcMain.handle("kobichat:settings:save", async (_e, partial) => {

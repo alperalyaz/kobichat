@@ -6,8 +6,8 @@ const express = require("express");
 const cors = require("cors");
 const multer = require("multer");
 const { Server } = require("socket.io");
-const { randomUUID, createHash } = require("crypto");
-const { attachBoard } = require("./board.cjs");
+const { randomUUID, randomBytes, createHash, createHmac, createPublicKey, timingSafeEqual, verify } = require("crypto");
+const { attachBoard, isAllowedOrigin, isServerMachineRequest } = require("./board.cjs");
 
 const DEFAULT_PORT = 3847;
 /** Sunucu sürümü (/api/server-meta ile dışarı verilir; teşhis için). */
@@ -61,6 +61,10 @@ const ACK_TIMEOUT_MS = Math.max(15_000, Number(process.env.KOBICHAT_ACK_TIMEOUT_
 const ACK_RECONCILE_INTERVAL_MS = Math.max(15_000, Number(process.env.KOBICHAT_ACK_RECONCILE_INTERVAL_MS) || 30_000);
 /** Aynı gönderen → aynı alıcı için titreşim (poke) en az bu kadar arayla (ms). */
 const POKE_MIN_INTERVAL_MS = Math.max(30_000, Number(process.env.KOBICHAT_POKE_MIN_INTERVAL_MS) || 120_000);
+
+/** Katılımı henüz tamamlanmamış bağlantıdan gelen, bekletilecek en fazla olay. */
+const MAX_EVENTS_BEFORE_JOIN = 200;
+const MAX_AUTH_REQUESTS = 50;
 
 const PROFILE_IMAGE_DB_MAX = 120000;
 const PROFILE_IMAGE_SOCKET_MAX = 90000;
@@ -128,6 +132,32 @@ function migratePresenceCacheUuidsToLowerCase(db) {
     }
   } catch (e) {
     console.error("migratePresenceCacheUuidsToLowerCase:", e?.message || e);
+  }
+}
+
+/** İstemcinin açık anahtarı (P-256, SPKI DER, base64); geçersizse null. */
+function parsePublicKey(raw) {
+  const text = typeof raw === "string" ? raw.trim() : "";
+  if (!text || text.length > 400) return null;
+  try {
+    const key = createPublicKey({ key: Buffer.from(text, "base64"), format: "der", type: "spki" });
+    if (key.asymmetricKeyType !== "ec") return null;
+    const der = key.export({ format: "der", type: "spki" });
+    return { key, text: der.toString("base64"), id: createHash("sha256").update(der).digest("hex") };
+  } catch {
+    return null;
+  }
+}
+
+/** Bağlantıya verilen nonce'un istemcinin gizli anahtarıyla imzalandığını doğrular. */
+function verifyJoinSignature(auth, nonce, clientUuid) {
+  const parsed = parsePublicKey(auth?.publicKey);
+  if (!parsed || typeof auth?.signature !== "string" || auth.signature.length > 400) return null;
+  try {
+    const signed = Buffer.from(`kobichat-auth-v1|${nonce}|${clientUuid}`, "utf8");
+    return verify("sha256", signed, parsed.key, Buffer.from(auth.signature, "base64")) ? parsed : null;
+  } catch {
+    return null;
   }
 }
 
@@ -261,6 +291,14 @@ async function initDb(dbPath) {
       updated_at TEXT NOT NULL
     );
   `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS client_keys (
+      client_uuid TEXT PRIMARY KEY NOT NULL,
+      public_key TEXT NOT NULL,
+      key_id TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+  `);
   migratePresenceCacheUuidsToLowerCase(db);
   // Eski sürümlerden kalabilecek aşırı büyük/bozuk profile_image verileri OOM üretebilir.
   db.run(
@@ -353,6 +391,10 @@ async function createChatServer(options) {
   }
 
   const app = express();
+  app.use((req, res, next) => {
+    if (isAllowedOrigin(req.headers)) return next();
+    res.status(403).json({ error: "forbidden origin" });
+  });
   app.use(cors({ origin: true, credentials: true }));
   app.use(express.json({ limit: "2mb" }));
 
@@ -420,7 +462,7 @@ async function createChatServer(options) {
    * Hangi süreç / hangi çalışma dizini / hangi özellik setinin ayakta olduğunu doğrulamak için.
    * Merkezi sunucuda Görev Zamanlayıcısı yanlış klasörden `node` çalıştırıyorsa burada cwd/argv görünür.
    */
-  app.get("/api/server-meta", (_req, res) => {
+  app.get("/api/server-meta", (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.json({
       app: "kobichat-chat-server",
@@ -430,9 +472,9 @@ async function createChatServer(options) {
       captionSupport: true,
       /** İstemci titreşim (poke) için Socket.IO ack bekler; eski sunucuda bu alan yoktur. */
       pokeSendAck: true,
-      pid: process.pid,
-      cwd: process.cwd(),
-      script: process.argv[1] || "",
+      ...(isServerMachineRequest(req.socket.remoteAddress, req.headers)
+        ? { pid: process.pid, cwd: process.cwd(), script: process.argv[1] || "" }
+        : {}),
       /** Sağlık kontrolü: tarayıcıdan açıp sunucunun ayakta olduğunu görmek için. */
       ok: true,
       uptimeSeconds: Math.round(process.uptime()),
@@ -477,6 +519,75 @@ async function createChatServer(options) {
   const dmSendTimestampsBySenderKey = new Map();
   /** `fromUuid>toUuid` → son poke zamanı (ms) — spam önleme. */
   const pokeLastAtByPair = new Map();
+  /** Kayıtlı anahtarla eşleşmeyen katılımlar; sunucu bilgisayarındaki Ayarlar'dan onaylanabilir. */
+  const authRequests = new Map();
+  const uploadTokenSecret = randomBytes(32);
+
+  function registeredKey(clientUuid) {
+    const stmt = db.prepare("SELECT public_key, key_id FROM client_keys WHERE client_uuid = ?");
+    stmt.bind([clientUuid]);
+    const row = stmt.step() ? stmt.getAsObject() : null;
+    stmt.free();
+    return row;
+  }
+
+  function registerKey(clientUuid, key) {
+    db.run(
+      `INSERT INTO client_keys (client_uuid, public_key, key_id, created_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(client_uuid) DO UPDATE SET
+         public_key = excluded.public_key, key_id = excluded.key_id, created_at = excluded.created_at`,
+      [clientUuid, key.text, key.id, new Date().toISOString()]
+    );
+  }
+
+  function uploadTokenFor(clientUuid) {
+    const row = registeredKey(clientUuid);
+    if (!row) return "";
+    return createHmac("sha256", uploadTokenSecret).update(`${clientUuid}|${row.key_id}`).digest("hex");
+  }
+
+  /** Anahtarı kayıtlı kişi adına dosya yalnızca o oturuma verilen belirteçle yüklenebilir. */
+  function isUploadAuthorized(clientUuid, token) {
+    const expected = uploadTokenFor(clientUuid);
+    if (!expected) return true;
+    const given = Buffer.from(String(token || ""));
+    return given.length === expected.length && timingSafeEqual(given, Buffer.from(expected));
+  }
+
+  function rememberAuthRequest({ clientUuid, displayName, key, ip, socketId }) {
+    const id = createHash("sha256").update(`${clientUuid}|${key.id}`).digest("hex").slice(0, 32);
+    authRequests.delete(id);
+    authRequests.set(id, { id, clientUuid, displayName, key, ip, socketId, at: new Date().toISOString() });
+    if (authRequests.size > MAX_AUTH_REQUESTS) authRequests.delete(authRequests.keys().next().value);
+  }
+
+  function serverMachineOnly(req, res, next) {
+    res.setHeader("Cache-Control", "no-store");
+    if (isServerMachineRequest(req.socket.remoteAddress, req.headers)) return next();
+    res.status(403).json({ error: "forbidden" });
+  }
+
+  app.get("/api/auth/requests", serverMachineOnly, (_req, res) => {
+    res.json({
+      requests: [...authRequests.values()]
+        .reverse()
+        .map(({ id, displayName, ip, at }) => ({ id, displayName, ip, at }))
+    });
+  });
+
+  app.post("/api/auth/approve", serverMachineOnly, (req, res) => {
+    const request = authRequests.get(String(req.body?.id || ""));
+    if (!request) {
+      res.status(404).json({ error: "not found" });
+      return;
+    }
+    registerKey(request.clientUuid, request.key);
+    for (const [id, r] of authRequests) if (r.clientUuid === request.clientUuid) authRequests.delete(id);
+    saveDb();
+    const waiting = ioRef?.sockets.sockets.get(request.socketId);
+    if (waiting) waiting.emit("auth:nonce", { nonce: waiting.data.authNonce });
+    res.json({ ok: true });
+  });
 
   function allowOutboundDm(senderKey) {
     const key = String(senderKey || "").trim();
@@ -774,7 +885,6 @@ async function createChatServer(options) {
         res.status(400).json({ error: "Dosya yok" });
         return;
       }
-      const sender = String(req.body.displayName || "Anonim").slice(0, 21);
       /** WhatsApp benzeri alt yazı: dosya mesajıyla birlikte gelen metin (text_content). */
       const caption = String(req.body.caption || "").slice(0, MAX_DM_TEXT_CHARS).trim() || null;
       let fromSocketId = String(req.body.fromSocketId || "").trim();
@@ -807,7 +917,8 @@ async function createChatServer(options) {
           }
         }
       }
-      if (!senderPresence || senderClientUuid !== clientUuid) {
+      const authorized = isUploadAuthorized(clientUuid, req.get("x-kobichat-upload-token"));
+      if (!senderPresence || senderClientUuid !== clientUuid || !authorized) {
         try {
           fs.unlinkSync(req.file.path);
         } catch {
@@ -816,6 +927,7 @@ async function createChatServer(options) {
         res.status(409).json({ error: "Gönderen oturumu geçersiz veya güncel değil" });
         return;
       }
+      const sender = senderPresence.displayName || "Anonim";
       const clientMsgId = String(req.body.clientMsgId || randomUUID()).trim().slice(0, 120);
       if (hasMessageByClientMsgId(clientMsgId)) {
         res.json({ ok: true, duplicate: true });
@@ -920,6 +1032,7 @@ async function createChatServer(options) {
   const server = http.createServer(app);
   const io = new Server(server, {
     cors: { origin: true, credentials: true },
+    allowRequest: (req, cb) => cb(null, isAllowedOrigin(req.headers)),
     maxHttpBufferSize: 5e6,
     /** Küçük paketlerde sıkıştırma gecikmesini azaltır (Engine.IO). */
     httpCompression: false,
@@ -1007,6 +1120,9 @@ async function createChatServer(options) {
   const board = attachBoard({ db, saveDb, io });
 
   io.on("connection", (socket) => {
+    /** presence:roster'dan önce gitmeli: istemci, sunucunun kimlik doğruladığını sıradan anlar. */
+    socket.data.authNonce = randomBytes(24).toString("base64");
+    socket.emit("auth:nonce", { nonce: socket.data.authNonce });
     socket.emit("presence:roster", rosterPayload());
     board.onConnection(socket);
 
@@ -1024,12 +1140,59 @@ async function createChatServer(options) {
       ip: socket.handshake?.address || ""
     });
 
+    /** Bu bağlantının katılırken doğrulanan kimliği; istemcinin olaylarda yazdığı kimliğe güvenilmez. */
+    const joinedUuid = () => normalizeClientUuid(presence.get(socket.id)?.clientUuid);
+
+    /**
+     * Socket.IO istemcisi, bağlantı kopukken yazılanları katılımdan önce gönderir.
+     * Bunlar kaybolmasın diye katılım tamamlanana kadar bekletilir.
+     */
+    let eventsBeforeJoin = [];
+    function onJoined(event, handler) {
+      socket.on(event, (...args) => {
+        if (joinedUuid()) handler(...args);
+        else if (eventsBeforeJoin.length < MAX_EVENTS_BEFORE_JOIN) {
+          eventsBeforeJoin.push(() => handler(...args));
+        }
+      });
+    }
+
+    function authorizeJoin(clientUuid, displayName, auth) {
+      if (!clientUuid || joinedUuid() === clientUuid) return true;
+      const key = verifyJoinSignature(auth, socket.data.authNonce, clientUuid);
+      const registered = registeredKey(clientUuid);
+      if (!registered) {
+        if (key) registerKey(clientUuid, key);
+        return true;
+      }
+      if (key && key.id === registered.key_id) return true;
+      const ip = socket.handshake?.address || "";
+      appendJsonlLog(logDir, "connections.jsonl", { event: "auth_rejected", clientUuid, displayName, ip });
+      if (key) {
+        rememberAuthRequest({ clientUuid, displayName, key, ip, socketId: socket.id });
+        socket.emit("auth:rejected");
+      } else if (!socket.data.updateNoticeSent) {
+        /** 1.14.0 ve öncesi auth:rejected'ı tanımaz; bildirim penceresini tanır. */
+        socket.data.updateNoticeSent = true;
+        socket.emit("board:notify", {
+          id: randomUUID(),
+          kind: "other",
+          title: "KobiChat güncellenmeli / Update KobiChat",
+          body:
+            "Bu bilgisayardaki KobiChat eski olduğu için bağlanamadı. Yeni sürümü kurun.\n" +
+            "This computer has an old KobiChat version and could not connect. Install the new version."
+        });
+      }
+      return false;
+    }
+
     socket.on("presence:join", (data) => {
       const name =
         typeof data?.displayName === "string" ? data.displayName.slice(0, 21) : "Anonim";
       const clientUuid = normalizeClientUuid(
         typeof data?.clientUuid === "string" ? data.clientUuid : ""
       );
+      if (!authorizeJoin(clientUuid, name.trim() || "Anonim", data?.auth)) return;
       const status = normalizeStatus(data?.status);
       const profileImage = sanitizeProfileImage(data?.profileImage, PROFILE_IMAGE_SOCKET_MAX);
       if (clientUuid) {
@@ -1066,8 +1229,14 @@ async function createChatServer(options) {
           console.error("saveDb (presence:join):", e);
         }
       });
+      socket.emit("auth:ok", { uploadToken: uploadTokenFor(clientUuid) });
       flushQueuedMessagesForRecipient(socket.id, clientUuid);
       broadcastRoster();
+      if (clientUuid) {
+        const waiting = eventsBeforeJoin;
+        eventsBeforeJoin = [];
+        for (const run of waiting) run();
+      }
     });
 
     socket.on("presence:status", (data) => {
@@ -1078,14 +1247,32 @@ async function createChatServer(options) {
       broadcastRoster();
     });
 
-    socket.on("message:ack", (data) => {
+    /** Mesaj bu bağlantının sahibine geldiyse gönderenini döndürür; başkasının mesajı onaylanamaz. */
+    function receivedMessage(messageId) {
+      const id = Number(messageId);
+      if (!Number.isFinite(id)) return null;
+      const stmt = db.prepare(
+        "SELECT id, conv_id, to_client_uuid, from_client_uuid FROM messages WHERE id = ?"
+      );
+      stmt.bind([id]);
+      const row = stmt.step() ? stmt.getAsObject() : null;
+      stmt.free();
+      if (!row) return null;
+      const me = joinedUuid();
+      const senderUuid = otherPartyInConv(row.conv_id, me);
+      if (!senderUuid) return null;
+      const to = normalizeClientUuid(row.to_client_uuid);
+      const from = normalizeClientUuid(row.from_client_uuid);
+      if ((to && to !== me) || (from && from === me)) return null;
+      return { id, convId: row.conv_id, senderUuid };
+    }
+
+    onJoined("message:ack", (data) => {
       if (!ensureLeader()) return;
-      const messageId = data?.messageId;
-      const senderClientUuid = typeof data?.senderClientUuid === "string" ? data.senderClientUuid.trim() : "";
-      const hint = typeof data?.senderSocketId === "string" ? data.senderSocketId.trim() : "";
-      const senderSocketId =
-        (senderClientUuid && resolvePeerSocketId("", senderClientUuid)) || hint || "";
-      if (!senderSocketId || messageId == null) return;
+      const message = receivedMessage(data?.messageId);
+      if (!message) return;
+      const messageId = message.id;
+      const senderSocketId = resolvePeerSocketId("", message.senderUuid);
       const now = new Date().toISOString();
       /**
        * Delivery state tek yönlü ilerlemeli: queued → sent → delivered → read.
@@ -1098,11 +1285,9 @@ async function createChatServer(options) {
         `UPDATE messages SET delivery_state = 'delivered', delivered_at = COALESCE(delivered_at, ?) WHERE id = ? AND delivery_state != 'read'`,
         [now, Number(messageId)]
       );
-      io.to(senderSocketId).emit("message:status", {
-        messageId,
-        status: "delivered",
-        conv_id: typeof data?.conv_id === "string" ? data.conv_id : undefined
-      });
+      if (senderSocketId) {
+        io.to(senderSocketId).emit("message:status", { messageId, status: "delivered", conv_id: message.convId });
+      }
       setImmediate(() => {
         try {
           saveDb();
@@ -1112,24 +1297,20 @@ async function createChatServer(options) {
       });
     });
 
-    socket.on("message:read", (data) => {
+    onJoined("message:read", (data) => {
       if (!ensureLeader()) return;
-      const messageId = data?.messageId;
-      const senderClientUuid = typeof data?.senderClientUuid === "string" ? data.senderClientUuid.trim() : "";
-      const hint = typeof data?.senderSocketId === "string" ? data.senderSocketId.trim() : "";
-      const senderSocketId =
-        (senderClientUuid && resolvePeerSocketId("", senderClientUuid)) || hint || "";
-      if (!senderSocketId || messageId == null) return;
+      const message = receivedMessage(data?.messageId);
+      if (!message) return;
+      const messageId = message.id;
+      const senderSocketId = resolvePeerSocketId("", message.senderUuid);
       const now = new Date().toISOString();
       db.run(
         `UPDATE messages SET delivery_state = 'read', read_at = COALESCE(read_at, ?), delivered_at = COALESCE(delivered_at, ?) WHERE id = ?`,
         [now, now, Number(messageId)]
       );
-      io.to(senderSocketId).emit("message:status", {
-        messageId,
-        status: "read",
-        conv_id: typeof data?.conv_id === "string" ? data.conv_id : undefined
-      });
+      if (senderSocketId) {
+        io.to(senderSocketId).emit("message:status", { messageId, status: "read", conv_id: message.convId });
+      }
       setImmediate(() => {
         try {
           saveDb();
@@ -1139,12 +1320,12 @@ async function createChatServer(options) {
       });
     });
 
-    socket.on("dm:open", (data) => {
+    onJoined("dm:open", (data) => {
       const peerClientUuid = typeof data?.peerClientUuid === "string" ? data.peerClientUuid : "";
       const myClientUuid = typeof data?.myClientUuid === "string" ? data.myClientUuid : "";
       const cuPeer = normalizeClientUuid(peerClientUuid);
       const cuMine = normalizeClientUuid(myClientUuid);
-      if (!cuPeer || !cuMine) {
+      if (!cuPeer || !cuMine || cuMine !== joinedUuid()) {
         socket.emit("history", {
           messages: [],
           convId: null,
@@ -1164,15 +1345,15 @@ async function createChatServer(options) {
       });
     });
 
-    socket.on("chat:message", (data) => {
+    onJoined("chat:message", (data) => {
       if (!ensureLeader()) return;
       const text = typeof data?.text === "string" ? data.text : "";
-      const sender = typeof data?.displayName === "string" ? data.displayName.slice(0, 21) : "Anonim";
+      const sender = presence.get(socket.id)?.displayName || "Anonim";
       const toSocketId = typeof data?.toSocketId === "string" ? data.toSocketId : "";
       const peerClientUuid = normalizeClientUuid(data?.peerClientUuid || "");
       const myClientUuid = normalizeClientUuid(data?.clientUuid || "");
       if (!text.trim()) return;
-      if (!peerClientUuid || !myClientUuid) {
+      if (!peerClientUuid || !myClientUuid || myClientUuid !== joinedUuid()) {
         socket.emit("message:error", { m: "Alıcı seçilmedi veya eksik bilgi" });
         return;
       }
@@ -1252,16 +1433,14 @@ async function createChatServer(options) {
       socket.emit("message:new", payload);
     });
 
-    socket.on("chat:typing", (data) => {
+    onJoined("chat:typing", (data) => {
       const toSocketId = typeof data?.toSocketId === "string" ? data.toSocketId : "";
       const peerClientUuid = typeof data?.peerClientUuid === "string" ? data.peerClientUuid : "";
-      const myClientUuidRaw = typeof data?.clientUuid === "string" ? data.clientUuid : "";
       if (!peerClientUuid) return;
       const resolvedTo = resolvePeerSocketId(toSocketId, peerClientUuid);
       if (!resolvedTo) return;
-      const convId = typeof data?.conv_id === "string" ? data.conv_id : "";
-      const senderPresence = presence.get(socket.id);
-      const myClientUuid = String(myClientUuidRaw || senderPresence?.clientUuid || "").trim();
+      const myClientUuid = joinedUuid();
+      const convId = conversationId(myClientUuid, normalizeClientUuid(peerClientUuid));
       io.to(resolvedTo).emit("chat:typing", {
         from_socket_id: socket.id,
         from_client_uuid: myClientUuid,
@@ -1270,7 +1449,7 @@ async function createChatServer(options) {
       });
     });
 
-    socket.on("poke:send", (data, ack) => {
+    onJoined("poke:send", (data, ack) => {
       const reply = (payload) => {
         if (typeof ack !== "function") return;
         try {
@@ -1327,11 +1506,11 @@ async function createChatServer(options) {
       reply({ ok: true, peerClientUuid });
     });
 
-    socket.on("remotecontrol:request", (data) => {
+    onJoined("remotecontrol:request", (data) => {
       const toSocketId = typeof data?.toSocketId === "string" ? data.toSocketId.trim() : "";
       const peerClientUuid = typeof data?.peerClientUuid === "string" ? data.peerClientUuid.trim() : "";
       const myClientUuid = typeof data?.myClientUuid === "string" ? data.myClientUuid.trim() : "";
-      if (!peerClientUuid || !myClientUuid) {
+      if (!peerClientUuid || !myClientUuid || normalizeClientUuid(myClientUuid) !== joinedUuid()) {
         socket.emit("remotecontrol:error", { m: "Eksik bilgi" });
         return;
       }
@@ -1351,7 +1530,7 @@ async function createChatServer(options) {
       socket.emit("remotecontrol:sent", { requestId, toSocketId: resolvedTo });
     });
 
-    socket.on("remotecontrol:response", (data) => {
+    onJoined("remotecontrol:response", (data) => {
       const toSocketId = typeof data?.toSocketId === "string" ? data.toSocketId.trim() : "";
       const peerClientUuid = typeof data?.peerClientUuid === "string" ? data.peerClientUuid.trim() : "";
       const myClientUuid = typeof data?.myClientUuid === "string" ? data.myClientUuid.trim() : "";
@@ -1530,6 +1709,7 @@ async function createChatServer(options) {
     }
   }
 
+  const timers = [];
   let filePurgeScheduled = false;
   function scheduleFilePurge() {
     if (filePurgeScheduled) return;
@@ -1547,7 +1727,7 @@ async function createChatServer(options) {
       }
     };
     run();
-    setInterval(run, 60 * 60 * 1000);
+    timers.push(setInterval(run, 60 * 60 * 1000));
   }
 
   let ackReconcileScheduled = false;
@@ -1561,7 +1741,7 @@ async function createChatServer(options) {
         console.error("reconcileUndeliveredSentMessages:", e);
       }
     };
-    setInterval(run, ACK_RECONCILE_INTERVAL_MS);
+    timers.push(setInterval(run, ACK_RECONCILE_INTERVAL_MS));
   }
 
   return {
@@ -1581,6 +1761,7 @@ async function createChatServer(options) {
     },
     close(cb) {
       isShuttingDown = true;
+      timers.forEach(clearInterval);
       board.stop();
       io.close(() => {
         server.close(() => {

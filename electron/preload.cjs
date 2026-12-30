@@ -42,6 +42,8 @@ contextBridge.exposeInMainWorld("kobiChat", {
   flashSelf: () => ipcRenderer.invoke("kobichat:flash-self"),
   refreshTrayMenu: () => ipcRenderer.invoke("kobichat:refresh-tray-menu"),
   getConfig: () => ipcRenderer.invoke("kobichat:config"),
+  /** Sunucunun verdiği nonce'u bu bilgisayarın kimlik anahtarıyla imzalar. */
+  signJoin: (nonce) => ipcRenderer.invoke("kobichat:sign-join", nonce),
   getAppVersion: () => ipcRenderer.invoke("kobichat:app-version"),
   /** Ubuntu'da güncellemeyi sistem hizmeti kurar; düğme yerine bilgi gösterilir. */
   autoUpdates: process.platform === "linux",

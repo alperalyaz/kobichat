@@ -11,7 +11,7 @@ import { MessageText, toQuoteLines } from "./MessageText.jsx";
 import { EMOJI_QUICK_PICK } from "./emojiMapper.js";
 import { LANGS, MESSAGES } from "./i18n/messages.js";
 import { detectBrowserLang, normalizeLang, useI18n } from "./i18n/I18nContext.jsx";
-import { KOBI_BRIDGE } from "./socketBridge.js";
+import { KOBI_BRIDGE, uploadHeaders } from "./socketBridge.js";
 import {
   handleComposerKeyDown,
   insertEmojiImageAtCaret,
@@ -794,6 +794,7 @@ export default function ChatApp() {
    */
   const [baseUrl, setBaseUrl] = useState("");
   const [activeSocketUrl, setActiveSocketUrl] = useState("");
+  const uploadTokenRef = useRef("");
   const [displayName, setDisplayName] = useState(() => MESSAGES.tr.defaultUserName);
   const [myProfileImage, setMyProfileImage] = useState("");
   const [clientUuid, setClientUuid] = useState("");
@@ -1458,6 +1459,7 @@ export default function ChatApp() {
       if (!d || typeof d !== "object") return;
 
       if (d.type === "socket:context" && d.replyTo === inst) {
+        uploadTokenRef.current = String(d.uploadToken || "");
         if (d.mySocketId) {
           mySocketIdRef.current = d.mySocketId;
           setMySocketId(d.mySocketId);
@@ -1486,6 +1488,7 @@ export default function ChatApp() {
       }
 
       if (d.type === "socket:broadcast-context") {
+        uploadTokenRef.current = String(d.uploadToken || "");
         if (d.mySocketId) {
           mySocketIdRef.current = d.mySocketId;
           setMySocketId(d.mySocketId);
@@ -2626,6 +2629,7 @@ export default function ChatApp() {
       try {
         const res = await fetch(`${uploadBase}/api/upload`, {
           method: "POST",
+          headers: uploadHeaders(uploadTokenRef.current),
           body: form,
           signal: controller.signal
         });

@@ -12,6 +12,11 @@
  */
 export const KOBI_BRIDGE = "kobi-chat-socket-v1";
 
+/** Dosya yüklemede sunucunun oturuma verdiği belirteç (1.14.0 ve öncesi sunucu vermez). */
+export function uploadHeaders(token) {
+  return token ? { "x-kobichat-upload-token": token } : {};
+}
+
 function safeFn(fn) {
   return typeof fn === "function" ? fn : () => {};
 }

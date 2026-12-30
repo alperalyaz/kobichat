@@ -49,6 +49,7 @@ interface KobiChatApi {
     reason?: string;
     opened?: string;
   } | void>;
+  signJoin?: (nonce: string) => Promise<{ publicKey: string; signature: string } | null>;
   getSettings: () => Promise<Record<string, unknown>>;
   saveSettings: (partial: Record<string, unknown>) => Promise<unknown>;
   downloadAndHandle?: (payload: {

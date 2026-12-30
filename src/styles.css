@@ -3559,3 +3559,11 @@ html[data-theme="light"] .qm-row__send:hover:not(:disabled) {
   opacity: 1;
   border-color: var(--accent);
 }
+
+.identity-request {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+}

@@ -16,7 +16,8 @@ import QuickMessagesApp from "./QuickMessagesApp.jsx";
 import BoardPanel from "./board/BoardPanel.jsx";
 import BoardDrawerApp from "./board/BoardDrawerApp.jsx";
 import { schedKind } from "./board/kinds.js";
-import { KOBI_BRIDGE } from "./socketBridge.js";
+import { KOBI_BRIDGE, uploadHeaders } from "./socketBridge.js";
+import { IdentityRequestsCard } from "./IdentityRequestsCard.jsx";
 import { useAppVersion } from "./useAppVersion.js";
 import htLogoUrl from "../ht_logo.webp";
 import {
@@ -428,6 +429,10 @@ function RosterApp({ settingsOnly = false }) {
 
   const [baseUrl, setBaseUrl] = useState(() => "http://127.0.0.1:3847");
   const [connected, setConnected] = useState(false);
+  /** Sunucu bu bilgisayarın kimlik anahtarını tanımadı; sunucu bilgisayarından izin bekleniyor. */
+  const [identityRejected, setIdentityRejected] = useState(false);
+  const joinRef = useRef(null);
+  const uploadTokenRef = useRef("");
   const [displayName, setDisplayName] = useState(() => MESSAGES.tr.defaultUserName);
   const [settingsDisplayName, setSettingsDisplayName] = useState("");
   const [profileImage, setProfileImage] = useState("");
@@ -1029,6 +1034,7 @@ function RosterApp({ settingsOnly = false }) {
         try {
           const res = await fetch(`${uploadBase}/api/upload`, {
             method: "POST",
+            headers: uploadHeaders(uploadTokenRef.current),
             body: form,
             signal: controller.signal
           });
@@ -1202,6 +1208,7 @@ function RosterApp({ settingsOnly = false }) {
           replyTo: d.instanceId,
           mySocketId: s.id,
           clientUuid: clientUuidRef.current,
+          uploadToken: uploadTokenRef.current,
           socketUrl: activeSocketBaseFromRef(socketRef, baseUrl)
         });
       }
@@ -1328,7 +1335,35 @@ function RosterApp({ settingsOnly = false }) {
       });
     }
 
-    s.on("connect", () => {
+    /**
+     * Katılım: sunucu bağlantı kurulunca önce `auth:nonce` gönderir, onu imzalayarak katılırız.
+     * Nonce'tan önce `presence:roster` gelirse sunucu 1.14.0 veya eskidir, imzasız katılırız.
+     */
+    let nonce = "";
+    let legacyServer = false;
+    let joined = false;
+
+    async function join() {
+      const cu = clientUuidRef.current;
+      if (!s.connected || !cu || (!nonce && !legacyServer)) return;
+      const socketId = s.id;
+      const auth = !joined && nonce ? await window.kobiChat?.signJoin?.(nonce) : undefined;
+      if (!s.connected || s.id !== socketId) return;
+      s.emit("presence:join", {
+        displayName: clampDisplayName(displayNameRef.current) || tRef.current("defaultUserName"),
+        clientUuid: cu,
+        status: mapUiPresenceToServer(effectivePresenceStatusRef.current),
+        profileImage: profileImageRef.current || "",
+        ...(auth ? { auth } : {})
+      });
+      if (legacyServer) onJoined();
+    }
+    joinRef.current = join;
+
+    function onJoined() {
+      if (joined) return;
+      joined = true;
+      setIdentityRejected(false);
       setConnected(true);
       setMySocketId(s.id || null);
       /** Önceden bağlantısızdan bağlıya geçtikse "giriş" sesi çıkar. */
@@ -1337,23 +1372,30 @@ function RosterApp({ settingsOnly = false }) {
         playSound("connected");
       }
       hadConnectedAtLeastOnceRef.current = true;
-      const cu = clientUuidRef.current;
-      if (cu) {
-        s.emit("presence:join", {
-          displayName: clampDisplayName(displayNameRef.current) || tRef.current("defaultUserName"),
-          clientUuid: cu,
-          status: mapUiPresenceToServer(effectivePresenceStatusRef.current),
-          profileImage: profileImageRef.current || ""
-        });
-      }
       postToChatWindows({
         type: "socket:broadcast-context",
         mySocketId: s.id,
         clientUuid: clientUuidRef.current,
+        uploadToken: uploadTokenRef.current,
         socketUrl: activeSocketBaseFromRef(socketRef, baseUrl)
       });
+    }
+
+    s.on("auth:nonce", (p) => {
+      nonce = String(p?.nonce || "");
+      void join();
     });
+    s.on("auth:ok", (p) => {
+      uploadTokenRef.current = String(p?.uploadToken || "");
+      onJoined();
+    });
+    s.on("auth:rejected", () => setIdentityRejected(true));
     s.on("disconnect", () => {
+      nonce = "";
+      legacyServer = false;
+      joined = false;
+      uploadTokenRef.current = "";
+      setIdentityRejected(false);
       setConnected(false);
       setMySocketId(null);
       /** Yalnızca gerçekten bağlı iken kopulduysa "çıkış" sesi çıkar. */
@@ -1377,6 +1419,10 @@ function RosterApp({ settingsOnly = false }) {
     });
 
     s.on("presence:roster", (payload) => {
+      if (!nonce && !legacyServer) {
+        legacyServer = true;
+        void join();
+      }
       const list = Array.isArray(payload?.users) ? payload.users : [];
       /**
        * Roster diff — kim yeni online/offline oldu? İlk geldiğinde (baseline)
@@ -1681,6 +1727,9 @@ function RosterApp({ settingsOnly = false }) {
       broadcastChRef.current = null;
       s.removeAllListeners();
       s.close();
+      joinRef.current = null;
+      uploadTokenRef.current = "";
+      setIdentityRejected(false);
       socketRef.current = null;
     };
   }, [baseUrl, lanReady, settingsOnly]);
@@ -1848,15 +1897,8 @@ function RosterApp({ settingsOnly = false }) {
   ]);
 
   useEffect(() => {
-    const s = socketRef.current;
-    if (!s || !connected || !clientUuid) return;
-    s.emit("presence:join", {
-      displayName: clampDisplayName(displayName) || t("defaultUserName"),
-      clientUuid,
-      status: mapUiPresenceToServer(effectivePresenceStatus),
-      profileImage
-    });
-  }, [connected, displayName, clientUuid, effectivePresenceStatus, profileImage, t]);
+    void joinRef.current?.();
+  }, [displayName, clientUuid, effectivePresenceStatus, profileImage]);
 
   useEffect(() => {
     const s = socketRef.current;
@@ -2258,7 +2300,7 @@ function RosterApp({ settingsOnly = false }) {
           <aside className="sidebar-users" aria-label={t("sidebarAria")} onClick={onSidebarBlankClick}>
           <ul className="sidebar-users-list">
             {!connected ? (
-              <li className="sidebar-hint">{t("sidebarHintOffline")}</li>
+              <li className="sidebar-hint">{t(identityRejected ? "identityRejected" : "sidebarHintOffline")}</li>
             ) : rosterPeerUsers.length === 0 ? (
               <li className="sidebar-hint">{t("sidebarNoOthers")}</li>
             ) : (
@@ -2676,7 +2718,7 @@ function RosterApp({ settingsOnly = false }) {
                             type="text"
                             value={remoteHost}
                             onChange={(e) => setRemoteHost(e.target.value)}
-                            placeholder="192.168.1.66"
+                            placeholder="192.168.1.10"
                             autoComplete="off"
                           />
                         </div>
@@ -2711,6 +2753,8 @@ function RosterApp({ settingsOnly = false }) {
                     ) : null}
                   </div>
                 ) : null}
+
+                {window.kobiChat ? <IdentityRequestsCard baseUrl={baseUrl} t={t} locale={locale} /> : null}
 
                 {window.kobiChat ? (
                   <div className="settings-card">
