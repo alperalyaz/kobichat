@@ -41,8 +41,8 @@ denemelerini çalıştırır.
 - Görünen ad serbesttir; biri aynı adı seçebilir, ama eski yazışmaya erişemez.
 
 ## Durum (2026-12-30)
-Mağazaya yüklenmedi, `kobichat` adı kaydedilmedi. Denenen paket: GitHub çalışması 52778832199,
-sha256 `dff9b9ecd9f9f0c4bdee67d3e8da65f72634bfc0b9d92a76a45394da09d90dd5`.
+Mağazaya yüklenmedi, `kobichat` adı kaydedilmedi. Denenen paket: GitHub çalışması 52786949749,
+sha256 `d94ed6654a2aa1dcd5b6380d6c7d67be48e961fe0ff0bb02207a0ab10c3b9be8`.
 
 Yükleme yalnızca açık onayla: `scripts/snap/store-login.py` (girişi hesap sahibi yapar), sonra bu iki
 değer `snap/edge-release.txt` dosyasına `run:` ve `sha256:` olarak yazılır (`snap-edge.yml` çalışır).
