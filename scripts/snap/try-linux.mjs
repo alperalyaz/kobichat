@@ -477,7 +477,7 @@ async function store() {
     await me.main.eval(`window.kobiChat.showShock(${JSON.stringify({ title, message, okLabel })})`);
     const shock = await Page.open(me.port, (u) => u.startsWith("data:"));
     if (shock) {
-      await shock.eval("document.body.style.animation='none'");
+      await until(() => shock.eval("Boolean(document.getElementById('b')) && Boolean(document.body.style.animation = 'none')"));
       await capture(shock, `${lang}-shock`, 1);
     }
     shot(lang);
