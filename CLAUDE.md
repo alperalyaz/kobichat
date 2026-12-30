@@ -42,6 +42,9 @@ isteğe bağlı otomatik), uygulama kısayolları, zamanlı bildirimler, şok bi
   pencere; liste penceresi hiç kıpırdamaz, içerik CSS `transform` ile kayar; solda yer yoksa sağdan
   açılır; ana süreçte `openBoardDrawer`/`closeBoardDrawer`),
   `src/ChatApp.jsx` (sohbet penceresi), `src/board/` (Pano arayüzü).
+- Kimlik: `electron/identity.cjs` + `chat-server.cjs` içinde `client_keys`; olaylarda istemcinin yazdığı
+  `clientUuid`'ye güvenilmez, `joinedUuid()` kullanılır. Test: `npm run test:identity`.
+- Snap paketi: `docs/snap/README.md`.
 - i18n: `src/i18n/messages.js` + `src/i18n/boardMessages.js`; 5 dil (tr/en/de/fr/es).
   **Anahtar paritesi korunmalı**, görünen her metin i18n'den geçmeli.
 
