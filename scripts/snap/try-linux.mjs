@@ -317,8 +317,10 @@ async function snap() {
   check("otomatik açılış kapatılabiliyor", !fs.existsSync(autostart));
   await s.main.eval("window.kobiChat.saveSettings({ autoStart: true })");
   await s.main.eval("window.kobiChat.openSettingsWindow()");
-  await wait(2500);
-  shot("ayarlar");
+  const settings = await Page.open(9401, (u) => u.includes("mode=settings"));
+  const box = settings && (await until(() => settings.eval("(() => { const b = document.querySelector('.settings-card input[type=checkbox]'); b?.scrollIntoView({ block: 'center' }); return b ? b.checked : null; })()")));
+  check("Ayarlar'da otomatik açılış kutusu işaretli", box === true, String(box));
+  if (settings) await capture(settings, "snap-ayarlar", 1);
   note(`tepsi: ${fs.readFileSync(`${OUT}/tepsi.log`, "utf8").trim() || "kayıt yok"}`);
 
   /** snap içinde sunucu: dışarıdan gerçek IP ile bağlanılıyor, veri ortak klasörde. */
@@ -339,6 +341,7 @@ async function snap() {
   await wait(2000);
   const s2 = await new App("Snap", "snap", 9403).start();
   check("snap yeniden açılınca bağlanıyor", await s2.connected());
+  check("sunucu yeniden açılınca diğer bilgisayar bağlanıyor", await s2.connected().then(() => until(() => s2.main.eval("document.querySelector('.sidebar-peer-btn')?.innerText.includes('Uygun')"), 20000)));
   shot("snap-yeniden");
   await stop(tray);
 }
@@ -413,6 +416,10 @@ async function store() {
             const socket = io("http://127.0.0.1:3847", { transports: ["websocket"] });
             const bot = { socket, uuid: randomUUID(), displayName };
             socket.on("connect", () => socket.emit("presence:join", { displayName, clientUuid: bot.uuid, status: d.status[i] }));
+            socket.on("message:new", (m) => {
+              if (m.from_client_uuid === bot.uuid) return;
+              socket.emit("message:read", { senderClientUuid: m.from_client_uuid, messageId: m.id, conv_id: m.conv_id });
+            });
             socket.once("auth:ok", () => res(bot));
           })
       )
@@ -466,13 +473,6 @@ async function store() {
     await capture(board, `${lang}-board`, 1.5);
     await capture(me.main, `${lang}-roster-open`, 1.5);
 
-    await me.main.eval("window.kobiChat.openSettingsWindow()");
-    const settings = await Page.open(me.port, (u) => u.includes("mode=settings"));
-    await until(() => settings.eval("(() => { const r = document.querySelector('input[name=connMode]'); r?.click(); return Boolean(r); })()"));
-    await settings.eval("document.querySelector('input[name=connMode]').closest('.settings-card').scrollIntoView({ block: 'center' })");
-    await wait(1000);
-    await capture(settings, `${lang}-settings`, 1.5);
-
     const [title, message, okLabel] = d.shock;
     await me.main.eval(`window.kobiChat.showShock(${JSON.stringify({ title, message, okLabel })})`);
     const shock = await Page.open(me.port, (u) => u.startsWith("data:"));
@@ -481,9 +481,19 @@ async function store() {
       await capture(shock, `${lang}-shock`, 1);
     }
     shot(lang);
-    await me.stop();
     for (const b of bots) b.socket.close();
     await stop(server);
+
+    /** Ayar hemen uygulanır: port boşalmadan seçilirse program "sunucu zaten çalışıyor" der. */
+    await me.main.eval("window.kobiChat.openSettingsWindow()");
+    const settings = await Page.open(me.port, (u) => u.includes("mode=settings"));
+    await until(() => settings.eval("(() => { const r = document.querySelector('input[name=connMode]'); r?.click(); return Boolean(r); })()"));
+    await settings.eval("document.querySelector('input[name=connMode]').closest('.settings-card').scrollIntoView({ block: 'center' })");
+    await until(async () => (await fetch("http://127.0.0.1:3847/api/server-meta")).ok);
+    await wait(1000);
+    await capture(settings, `${lang}-settings`, 1.5);
+
+    await me.stop();
   }
 }
 
