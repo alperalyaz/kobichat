@@ -43,7 +43,12 @@ contextBridge.exposeInMainWorld("kobiChat", {
   refreshTrayMenu: () => ipcRenderer.invoke("kobichat:refresh-tray-menu"),
   getConfig: () => ipcRenderer.invoke("kobichat:config"),
   getAppVersion: () => ipcRenderer.invoke("kobichat:app-version"),
-  checkUpdatesNow: () => ipcRenderer.invoke("kobichat:check-updates-now"),
+  /** Ubuntu'da güncellemeyi sistem hizmeti kurar; düğme yerine bilgi gösterilir. */
+  autoUpdates: process.platform === "linux",
+  checkUpdatesNow:
+    process.platform === "linux"
+      ? undefined
+      : () => ipcRenderer.invoke("kobichat:check-updates-now"),
   getSettings: () => ipcRenderer.invoke("kobichat:settings:get"),
   saveSettings: (partial) => ipcRenderer.invoke("kobichat:settings:save", partial),
   discoverLan: () => ipcRenderer.invoke("kobichat:discover"),

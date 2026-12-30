@@ -1,0 +1,8 @@
+[Unit]
+Description=KobiChat yeni sürüm denetimi
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/kobichat/kobichat-guncelle indir

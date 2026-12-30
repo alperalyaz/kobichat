@@ -86,7 +86,9 @@ A standalone server is not updated by the app. Each
   anyone on the LAN who can reach the server can join. Traffic is plain HTTP and is not
   encrypted. Use it on an office network you control and do not expose port 3847 to the
   internet.
-- **Windows only**, 64-bit. The Store version needs Windows 10 or 11.
+- **Windows and Ubuntu**, 64-bit. The Store version needs Windows 10 or 11. The Ubuntu
+  `.deb` is meant for client computers: it starts at login, looks for the server on the
+  local network and updates itself from GitHub releases.
 - **The installer is not code signed**, so Windows SmartScreen warns on first run.
   The Microsoft Store version does not have this problem.
 - **Updates come through the Microsoft Store.** The installer version does not update
@@ -100,7 +102,8 @@ You need [Node.js](https://nodejs.org) 18 or newer.
 ```bash
 npm install
 npm run dev      # Vite + Electron with hot reload
-npm run setup    # build the Windows installer into release/
+npm run setup    # build the Windows installer into release-build/
+npm run dist:linux  # build the Ubuntu .deb into release-build/
 ```
 
 Smoke tests for the server:

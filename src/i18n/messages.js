@@ -172,6 +172,7 @@ export const MESSAGES = {
     infoSupport: "Teknik destek",
     infoNote:
       "Bu uygulama yerel ağ üzerinden çalışır. Sorun ve önerileriniz için teknik destek adresiyle iletişime geçebilirsiniz.",
+    autoUpdatesNotice: "Yeni sürümler otomatik kurulur.",
     checkUpdatesNow: "Şimdi güncelle",
     checkUpdatesBusy: "Denetleniyor…",
     checkUpdatesCooldown: "Tekrar dene ({n}s)",
@@ -411,6 +412,7 @@ export const MESSAGES = {
     infoSupport: "Technical support",
     infoNote:
       "This app runs over the local network. For issues or suggestions, contact the technical support address.",
+    autoUpdatesNotice: "New versions install automatically.",
     checkUpdatesNow: "Update now",
     checkUpdatesBusy: "Checking…",
     checkUpdatesCooldown: "Try again ({n}s)",
@@ -649,6 +651,7 @@ export const MESSAGES = {
     infoSupport: "Technischer Support",
     infoNote:
       "Diese App funktioniert im lokalen Netzwerk. Bei Problemen oder Vorschlägen wenden Sie sich an den technischen Support.",
+    autoUpdatesNotice: "Neue Versionen werden automatisch installiert.",
     checkUpdatesNow: "Jetzt aktualisieren",
     checkUpdatesBusy: "Prüfe…",
     checkUpdatesCooldown: "Erneut in ({n}s)",
@@ -887,6 +890,7 @@ export const MESSAGES = {
     infoSupport: "Support technique",
     infoNote:
       "Cette application fonctionne sur le réseau local. Pour les problèmes ou suggestions, contactez le support technique.",
+    autoUpdatesNotice: "Les nouvelles versions s’installent automatiquement.",
     checkUpdatesNow: "Mettre à jour",
     checkUpdatesBusy: "Vérification…",
     checkUpdatesCooldown: "Réessayer ({n}s)",
@@ -1125,6 +1129,7 @@ export const MESSAGES = {
     infoSupport: "Soporte técnico",
     infoNote:
       "Esta aplicación funciona en la red local. Para problemas o sugerencias, contacta con soporte técnico.",
+    autoUpdatesNotice: "Las nuevas versiones se instalan automáticamente.",
     checkUpdatesNow: "Actualizar ahora",
     checkUpdatesBusy: "Comprobando…",
     checkUpdatesCooldown: "Reintentar ({n}s)",

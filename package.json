@@ -28,7 +28,8 @@
     "release:win": "npm run build && npm run icon:prepare && electron-builder --win nsis --x64 --publish always",
     "release:win:local": "node scripts/run-release-win.cjs",
     "clean:release-store": "node scripts/clean-release-store.cjs",
-    "release:store": "node scripts/run-release-store.cjs"
+    "release:store": "node scripts/run-release-store.cjs",
+    "dist:linux": "npm run build && electron-builder --linux deb --x64 --publish never"
   },
   "dependencies": {
     "cors": "^2.8.5",
@@ -82,7 +83,21 @@
       "icon": "icon.png",
       "signAndEditExecutable": false,
       "legalTrademarks": "Hidroteknik",
-      "verifyUpdateCodeSignature": false
+      "verifyUpdateCodeSignature": false,
+      "extraFiles": [
+        {
+          "from": "build/SUNUCU-KURULUM.txt",
+          "to": "."
+        },
+        {
+          "from": "build/WINDOWS-SISTEM.txt",
+          "to": "."
+        },
+        {
+          "from": "build/OTOMATIK-GUNCELLEME.txt",
+          "to": "."
+        }
+      ]
     },
     "appx": {
       "identityName": "Hidroteknik.KobiChat",
@@ -122,19 +137,28 @@
         "releaseType": "release"
       }
     ],
-    "extraFiles": [
-      {
-        "from": "build/SUNUCU-KURULUM.txt",
-        "to": "."
+    "linux": {
+      "target": "deb",
+      "icon": "icon.png",
+      "executableName": "kobichat",
+      "category": "Network;InstantMessaging;",
+      "desktop": {
+        "StartupWMClass": "kobichat"
       },
-      {
-        "from": "build/WINDOWS-SISTEM.txt",
-        "to": "."
-      },
-      {
-        "from": "build/OTOMATIK-GUNCELLEME.txt",
-        "to": "."
-      }
-    ]
+      "synopsis": "Yerel ağ sohbeti ve bilgi panosu",
+      "maintainer": "Hidroteknik <noreply@hidroteknik.com.tr>"
+    },
+    "deb": {
+      "artifactName": "${name}_${version}_${arch}.${ext}",
+      "afterInstall": "build/linux/after-install.sh",
+      "afterRemove": "build/linux/after-remove.sh",
+      "fpm": [
+        "build/linux/kobichat-autostart.desktop=/etc/xdg/autostart/kobichat.desktop",
+        "build/linux/kobichat-guncelle=/usr/lib/kobichat/kobichat-guncelle",
+        "build/linux/kobichat-guncelle.service=/usr/lib/systemd/system/kobichat-guncelle.service",
+        "build/linux/kobichat-guncelle.timer=/usr/lib/systemd/system/kobichat-guncelle.timer",
+        "build/linux/kobichat-guncelle-uygula.service=/usr/lib/systemd/system/kobichat-guncelle-uygula.service"
+      ]
+    }
   }
 }

@@ -2757,6 +2757,9 @@ function RosterApp({ settingsOnly = false }) {
                     {appVersion ? (
                       <span className="modal-app-version" role="note">{t("appVersionLine", { version: appVersion })}</span>
                     ) : null}
+                    {window.kobiChat?.autoUpdates ? (
+                      <span className="modal-app-version">{t("autoUpdatesNotice")}</span>
+                    ) : null}
                     {updateCheckNotice ? <span className="modal-app-version">{updateCheckNotice}</span> : null}
                   </div>
                   <div className="modal-actions">

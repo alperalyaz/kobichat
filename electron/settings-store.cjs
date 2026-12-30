@@ -26,7 +26,8 @@ const CLUSTER_SECRET_DEFAULT = "kobichat-cluster-v2-shared";
 const DEFAULTS = {
   displayName: "",
   clientUuid: "",
-  serverMode: "local",
+  /** Ubuntu paketi yalnızca istemci olarak dağıtılır; sunucu ayrı makinede. */
+  serverMode: process.platform === "linux" ? "remote" : "local",
   remoteHost: "",
   remotePort: 3847,
   localPort: 3847,

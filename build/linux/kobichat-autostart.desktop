@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=KobiChat
+TryExec=/opt/KobiChat/kobichat
+Exec=/opt/KobiChat/kobichat
+Icon=kobichat
+Terminal=false
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=3

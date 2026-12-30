@@ -1,0 +1,10 @@
+[Unit]
+Description=KobiChat yeni sürüm denetimi
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=12h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

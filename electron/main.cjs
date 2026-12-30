@@ -4,6 +4,7 @@ const os = require("os");
 const http = require("http");
 const https = require("https");
 const { randomUUID } = require("crypto");
+const { execFile, spawn } = require("child_process");
 const {
   app,
   BrowserWindow,
@@ -21,6 +22,7 @@ const {
 } = require("electron");
 const { createChatServer, DEFAULT_PORT } = require("../server/chat-server.cjs");
 const { openSettingsStore } = require("./settings-store.cjs");
+const { findLanServers } = require("./lan-scan.cjs");
 
 /** Kişi listesini öne getiren genel kısayolun varsayılanı. */
 const DEFAULT_GLOBAL_SHORTCUT = "CommandOrControl+Shift+K";
@@ -347,6 +349,27 @@ function normalizeSettingsForVersion(currentVersion) {
   // Önceki sürümlerde burada serverMode/localPort zorla resetleniyordu.
   settingsStore.save({
     lastRunVersion: String(currentVersion || "")
+  });
+}
+
+/** Linux'ta `shell.openPath` programları çalıştırmaz, belge gibi açmaya çalışır. */
+function isExecutableFile(p) {
+  try {
+    fs.accessSync(p, fs.constants.X_OK);
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function launchDetached(command, args) {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { detached: true, stdio: "ignore" });
+    child.once("error", () => resolve(false));
+    child.once("spawn", () => {
+      child.unref();
+      resolve(true);
+    });
   });
 }
 
@@ -1090,7 +1113,7 @@ function buildTrayMenu() {
       click: () => setStatus("disarida")
     },
     { type: "separator" },
-    ...(app.isPackaged
+    ...(app.isPackaged && process.platform !== "linux"
       ? [
           {
             label: "Microsoft Store'da güncelle",
@@ -1152,12 +1175,37 @@ const AUTO_AWAY_IDLE_SECONDS = (() => {
 })();
 let lastReportedIdle = false;
 
+/**
+ * Wayland'de Electron yalnızca kendi pencerelerindeki girdiyi görür; başka
+ * programda çalışan kişi "boşta" sanılır. GNOME'dan gerçek süre sorulur.
+ */
+function getIdleSeconds() {
+  const fallback = () => powerMonitor.getSystemIdleTime();
+  if (process.platform !== "linux") return Promise.resolve(fallback());
+  return new Promise((resolve) => {
+    execFile(
+      "gdbus",
+      [
+        "call", "--session",
+        "--dest", "org.gnome.Mutter.IdleMonitor",
+        "--object-path", "/org/gnome/Mutter/IdleMonitor/Core",
+        "--method", "org.gnome.Mutter.IdleMonitor.GetIdletime"
+      ],
+      { timeout: 3000 },
+      (err, stdout) => {
+        const m = err ? null : /uint64 (\d+)/.exec(stdout);
+        resolve(m ? Math.floor(Number(m[1]) / 1000) : fallback());
+      }
+    );
+  });
+}
+
 function startSystemIdleWatcher() {
   if (!AUTO_AWAY_IDLE_SECONDS) return;
-  setInterval(() => {
+  setInterval(async () => {
     let idleSeconds = 0;
     try {
-      idleSeconds = powerMonitor.getSystemIdleTime();
+      idleSeconds = await getIdleSeconds();
     } catch {
       return;
     }
@@ -2161,7 +2209,12 @@ if (!app.requestSingleInstanceLock()) {
       return settingsStore.getAll();
     });
 
-    ipcMain.handle("kobichat:discover", () => []);
+    /** Ubuntu'da ilk kurulum: sunucu adresi yoksa yerel ağda aranır. */
+    ipcMain.handle("kobichat:discover", () => {
+      if (process.platform !== "linux") return [];
+      if (String(settingsStore.getAll().remoteHost || "").trim()) return [];
+      return findLanServers(DEFAULT_PORT);
+    });
 
     ipcMain.handle("kobichat:clear-attention", (e) => {
       const w = BrowserWindow.fromWebContents(e.sender);
@@ -2261,6 +2314,13 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle("kobichat:open-local-app", async (_e, rawPath) => {
       const p = String(rawPath || "").trim();
       if (!p || !path.isAbsolute(p) || !fs.existsSync(p)) return false;
+      if (process.platform === "linux") {
+        const isDesktopEntry = p.endsWith(".desktop");
+        const isProgram = !isDesktopEntry && isExecutableFile(p);
+        if (isDesktopEntry || isProgram) {
+          return launchDetached(isDesktopEntry ? "gio" : p, isDesktopEntry ? ["launch", p] : []);
+        }
+      }
       const err = await shell.openPath(p);
       return !err;
     });

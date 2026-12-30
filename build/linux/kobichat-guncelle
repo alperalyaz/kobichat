@@ -1,0 +1,84 @@
+#!/usr/bin/python3 -I
+"""KobiChat Ubuntu güncelleyicisi (root, systemd ile çalışır).
+
+indir : GitHub'daki son sürüm yeniyse .deb'i indirir, doğrular ve bekletir.
+uygula: bekleyen .deb'i kurar; açılışta, oturum ekranından önce çalışır ki
+        program açıkken dosyaları değişmesin.
+"""
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import urllib.request
+
+API = "https://api.github.com/repos/alperalyaz/kobichat/releases/latest"
+DIR = "/var/lib/kobichat"
+PENDING = os.path.join(DIR, "bekleyen.deb")
+PARTIAL = os.path.join(DIR, "iniyor.deb")
+
+
+def output(*cmd):
+    return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def is_newer(a, b):
+    return subprocess.run(["dpkg", "--compare-versions", a, "gt", b]).returncode == 0
+
+
+def fetch(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "kobichat-updater"})
+    return urllib.request.urlopen(req, timeout=60)
+
+
+def download():
+    with fetch(API) as r:
+        release = json.load(r)
+    version = release["tag_name"].lstrip("v")
+    if not is_newer(version, output("dpkg-query", "-W", "-f=${Version}", "kobichat")):
+        print("KobiChat güncel.")
+        return
+    if os.path.exists(PENDING) and output("dpkg-deb", "-f", PENDING, "Version") == version:
+        print(f"{version} zaten indirildi, açılışta kurulacak.")
+        return
+    asset = next((a for a in release["assets"] if a["name"] == f"kobichat_{version}_amd64.deb"), None)
+    if not asset:
+        print(f"{version} sürümünde Ubuntu paketi yok.")
+        return
+
+    digest = hashlib.sha256()
+    try:
+        with fetch(asset["browser_download_url"]) as r, open(PARTIAL, "wb") as f:
+            while chunk := r.read(1 << 20):
+                digest.update(chunk)
+                f.write(chunk)
+        if asset.get("digest") != "sha256:" + digest.hexdigest():
+            sys.exit("İndirilen paket doğrulanamadı, kurulmayacak.")
+        if output("dpkg-deb", "-f", PARTIAL, "Package") != "kobichat" or \
+                output("dpkg-deb", "-f", PARTIAL, "Version") != version:
+            sys.exit("Paket bilgisi beklenenden farklı, kurulmayacak.")
+        os.replace(PARTIAL, PENDING)
+        print(f"{version} indirildi, sonraki açılışta kurulacak.")
+    finally:
+        if os.path.exists(PARTIAL):
+            os.remove(PARTIAL)
+
+
+def apply():
+    if not os.path.exists(PENDING):
+        return
+    env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
+    try:
+        subprocess.run(["dpkg", "--configure", "-a"], env=env)
+        subprocess.run(
+            ["apt-get", "-o", "DPkg::Lock::Timeout=60", "install", "-y", PENDING],
+            check=True, env=env,
+        )
+    finally:
+        # Bozuk bir paket her açılışı yavaşlatmasın; başarısızsa yeniden indirilir.
+        os.remove(PENDING)
+
+
+if __name__ == "__main__":
+    os.makedirs(DIR, mode=0o755, exist_ok=True)
+    {"indir": download, "uygula": apply}[sys.argv[1]]()

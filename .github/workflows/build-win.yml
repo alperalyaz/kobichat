@@ -82,3 +82,35 @@ jobs:
             release-build/latest*.yml
             release-build/*.appx
             release-build/KobiChat-Sunucu-Guncelle.cmd
+
+  # Ubuntu paketi. Aynı Release'e yüklendiği için Windows işinden sonra çalışır.
+  linux:
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Read version
+        run: echo "APP_VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Ubuntu package (.deb)
+        run: npm run dist:linux
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.APP_VERSION }}
+          name: KobiChat ${{ env.APP_VERSION }}
+          fail_on_unmatched_files: true
+          files: release-build/*.deb

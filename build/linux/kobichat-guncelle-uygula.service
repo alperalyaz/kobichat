@@ -1,0 +1,13 @@
+[Unit]
+Description=KobiChat bekleyen güncellemeyi kur
+ConditionPathExists=/var/lib/kobichat/bekleyen.deb
+After=local-fs.target
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/kobichat/kobichat-guncelle uygula
+TimeoutStartSec=180
+
+[Install]
+WantedBy=graphical.target

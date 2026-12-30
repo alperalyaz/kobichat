@@ -41,6 +41,7 @@ interface KobiChatApi {
     profileImage?: string;
     hostname?: string;
   }>;
+  autoUpdates?: boolean;
   checkUpdatesNow?: () => Promise<{
     ok?: boolean;
     throttled?: boolean;
