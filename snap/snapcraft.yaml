@@ -55,10 +55,11 @@ platforms:
 
 apps:
   kobichat:
+    # launch.sh programı şu seçeneklerle açar:
     # --no-sandbox: Chromium'un kendi sandbox'ı mağazanın yalnızca seçili yayıncılara verdiği izni ister;
     # snap'in kısıtlaması yine çalışır.
     # x11: Wayland pencerenin yerini ve genel kısayolu programa bırakmaz (pano çekmecesi, sağ alt köşe).
-    command: app/kobichat --no-sandbox --ozone-platform=x11
+    command: launch.sh
     extensions: [gnome]
     # electron/snap.cjs bu adla bir dosya yazarsa snapd oturum açılışında başlatır.
     autostart: kobichat.desktop
@@ -85,5 +86,6 @@ parts:
       mkdir -p "$CRAFT_PART_INSTALL/app"
       cp -a . "$CRAFT_PART_INSTALL/app/"
       rm -f "$CRAFT_PART_INSTALL/app/chrome-sandbox"
+      install -m755 "$CRAFT_PROJECT_DIR/snap/local/launch.sh" "$CRAFT_PART_INSTALL/launch.sh"
       install -Dm644 "$CRAFT_PROJECT_DIR/LICENSE" "$CRAFT_PART_INSTALL/usr/share/doc/kobichat/LICENSE"
       craftctl set version="$(sed -n 's/^  "version": "\(.*\)",\?\r\?$/\1/p' "$CRAFT_PROJECT_DIR/package.json")"
