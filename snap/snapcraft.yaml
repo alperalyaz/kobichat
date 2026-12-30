@@ -18,7 +18,7 @@ description: |
 
   Setup: on the server computer open Settings and choose "Run server on this PC". On the others enter its IP address. The server uses TCP port 3847.
 
-  KobiChat is made for networks you trust, such as an office. Each person is tied to a key on their own computer, so nobody can connect as someone else. The traffic itself is not encrypted, so do not use it on public Wi-Fi.
+  KobiChat is made for networks you trust, such as an office. On the first connection each person is tied to a key on their own computer; after that, another computer cannot sign in as them. The traffic itself is not encrypted, so do not use it on public Wi-Fi.
 
   A gift from Hidroteknik Software to the IT ecosystem. Open source (MIT).
 
@@ -37,7 +37,7 @@ description: |
 
   Kurulum: sunucu olacak bilgisayarda Ayarlar'dan "Bu bilgisayarda sunucu çalışsın" seçeneğini işaretleyin. Diğerlerinde o bilgisayarın IP adresini yazın. Sunucu TCP 3847 portunu kullanır.
 
-  KobiChat, ofis gibi güvendiğiniz ağlar içindir. Her kişi kendi bilgisayarındaki bir anahtara bağlıdır, kimse başkasının yerine bağlanamaz. Ağ trafiği ise şifreli değildir, herkese açık Wi-Fi'da kullanmayın.
+  KobiChat, ofis gibi güvendiğiniz ağlar içindir. İlk bağlantıda her kişi kendi bilgisayarındaki bir anahtara bağlanır; ondan sonra başka bir bilgisayar onun yerine giremez. Ağ trafiği ise şifreli değildir, herkese açık Wi-Fi'da kullanmayın.
 
   Hidroteknik Yazılım'ın bilişim ekosistemine armağanıdır. Açık kaynak (MIT).
 license: MIT

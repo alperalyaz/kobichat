@@ -77,3 +77,9 @@ jobs:
     needs: build
     uses: ./.github/workflows/snap-try.yml
     with: { mode: snap }
+
+  # Mağaza sayfası için gerçek pencerelerin görüntüleri (scripts/snap/store-compose.py birleştirir).
+  store:
+    needs: apps
+    uses: ./.github/workflows/snap-try.yml
+    with: { mode: store }

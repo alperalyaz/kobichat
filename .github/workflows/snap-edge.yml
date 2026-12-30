@@ -1,0 +1,42 @@
+# Uploads one already built and tried snap to the edge channel. Runs only when snap/edge-release.txt
+# changes on the packaging branch; that file names the "Snap package" run and the checksum of its snap.
+# Needs the SNAPCRAFT_STORE_CREDENTIALS secret (scripts/snap/store-login.py), limited to kobichat / edge.
+name: Snap to edge
+
+on:
+  push:
+    branches: ['bekleyen/snap-paketi']
+    paths: ['snap/edge-release.txt']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: snap-edge
+
+jobs:
+  upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the tried snap
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(sed -n 's/^run: *//p' snap/edge-release.txt)
+          sum=$(sed -n 's/^sha256: *//p' snap/edge-release.txt)
+          gh run view "$run" -R "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion | grep -qx success
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n kobichat-snap
+          echo "$sum  kobichat.snap" | sha256sum --check
+
+      - run: sudo snap install snapcraft --classic
+
+      - name: Upload, edge only
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: |
+          snapcraft upload --release=edge kobichat.snap
+          snapcraft status kobichat

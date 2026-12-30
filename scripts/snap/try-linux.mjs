@@ -1,12 +1,14 @@
 /**
  * Gerçek programı (DevTools protokolüyle) kullanıcı gibi sürer ve sonucu denetler.
- *   node scripts/snap/try-linux.mjs compat|snap
+ *   node scripts/snap/try-linux.mjs compat|snap|store   (store: mağaza görüntüleri için pencereler)
  * Ortam: NEW22, NEW45, OLD = linux-unpacked klasörleri; OLD_SRC = 1.14.0 kaynak kodu; OUT = çıktı klasörü.
  */
 import { spawn, execFileSync, execSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { io } from "socket.io-client";
 
 const { NEW22, NEW45, OLD, OLD_SRC, OUT } = process.env;
 const mode = process.argv[2];
@@ -159,6 +161,10 @@ class App {
   connected() {
     return until(() => this.main.eval("Boolean(document.querySelector('.sidebar-row-self-action, .sidebar-self-slot')) && !document.querySelector('.sidebar-users-list > .sidebar-hint')"), 20000);
   }
+  /** Listede başka kimse yokken de bağlı sayılır. */
+  online() {
+    return until(() => this.main.eval("document.querySelector('.sidebar-users-list')?.innerText.includes('kimse')"), 20000);
+  }
   async chat(peer) {
     await until(() =>
       this.main.eval(
@@ -254,11 +260,12 @@ async function compat() {
 async function snap() {
   const ip = Object.values(os.networkInterfaces()).flat().find((a) => a.family === "IPv4" && !a.internal).address;
   note(`gerçek ağ adresi ${ip}`);
+  const documents = execSync("xdg-user-dir DOCUMENTS").toString().trim();
   const tray = run("python3", ["scripts/snap/tray-watcher.py"], { log: "tepsi" });
   let server = await startServer(process.cwd(), "snap", "sunucu");
   const yeni = await new App("Masaüstü", "new45", 9402).start();
   await yeni.setup(ip);
-  check("Electron 45 düz sürüm gerçek IP ile bağlanıyor", await yeni.connected());
+  check("Electron 45 düz sürüm gerçek IP ile bağlanıyor", await yeni.online());
 
   /** İlk açılış: ağda sunucu bulunur ve bağlanmadan sorulur. */
   const s = new App("Snap", "snap", 9401);
@@ -282,7 +289,7 @@ async function snap() {
       const found = execSync(`find ${HOME} -name 'Teklif*' -not -path '*/server-*' 2>/dev/null || true`).toString().trim();
       return found;
     });
-    check("indirilen dosya gerçek Belgeler/kobiChat klasöründe", saved === `${HOME}/Belgeler/kobiChat/Teklif ğış snap.txt`, saved);
+    check("indirilen dosya gerçek Belgeler/kobiChat klasöründe", saved === `${documents}/kobiChat/Teklif ğış snap.txt`, saved);
     if (saved) check("dosya içeriği doğru", fs.readFileSync(saved.split("\n")[0], "utf8") === "içerik ğüşıöç");
     await wait(2500);
     shot("dosya-acildi");
@@ -294,9 +301,9 @@ async function snap() {
 
   /** Pano ve acil bildirim: sunucu bu bilgisayarda olduğu için düzenlenebilir. */
   await s.main.eval("document.querySelector('.board-handle').click()");
-  const board = await Page.open(9401, (u) => /mode=board/.test(u));
-  check("pano açılıyor", Boolean(board) && (await until(() => board.eval("Boolean(document.querySelector('.bd-card'))"))));
-  check("sunucu bilgisayarında pano düzenlenebiliyor", board && (await until(() => board.eval("Boolean(document.querySelector('.bd-edit-btn'))"))));
+  const board = await Page.open(9401, (u) => /mode=boardDrawer/.test(u));
+  check("pano açılıyor", Boolean(board) && (await until(() => board.eval("Boolean(document.querySelector('.bd-add-tile, .bd-card'))"))));
+  check("sunucu bilgisayarında pano düzenlenebiliyor", board && (await until(() => board.eval("Boolean(document.querySelector('.bd-add-tile, .bd-edit-btn'))"))));
   await wait(1200);
   shot("pano");
   await s.main.eval(`window.kobiChat.showShock({ title: "Deneme", message: "Acil bildirim ğüş", okLabel: "Tamam" })`);
@@ -321,7 +328,9 @@ async function snap() {
   check("snap sunucu oluyor", meta?.app === "kobichat-chat-server");
   check("snap kendi sunucusuna bağlanıyor", await s.connected());
   check("başka istemci snap sunucusuna bağlanıyor", await yeni.connected());
-  await conversation("snapsunucu", yeni, s);
+  const { pageA: switched } = await conversation("snapsunucu", yeni, s);
+  const copies = switched && (await switched.text()).split("snapsunucu: ğüşıöç").length - 1;
+  check("sunucu değişince mesaj bir kez görünüyor", copies === 1, `${copies} kez`);
   shot("snap-sunucu");
   check("mesajlar ortak klasörde", fs.existsSync(`${HOME}/snap/kobichat/common/server-data/messages.db`));
 
@@ -334,12 +343,156 @@ async function snap() {
   await stop(tray);
 }
 
+/** Mağaza görüntüleri: uydurma bir ofis, gerçek pencereler. Birleştirme: scripts/snap/store-compose.py */
+const STORE = {
+  tr: {
+    me: "Elif",
+    people: ["Murat · Depo", "Zeynep · Muhasebe", "Can · Üretim", "Selin · Satış", "Emre · Servis"],
+    status: ["uygun", "uygun", "mesgul", "uygun", "disarida"],
+    talk: [
+      [1, "Günaydın Elif, 142 numaralı sevkiyat hazır mı?"],
+      [0, "Günaydın! Paketler bandajlandı, irsaliyeyi bekliyoruz."],
+      [1, "İrsaliyeyi şimdi kesiyorum 👍"],
+      [0, "Harika, kamyon 14.00'te geliyor."],
+      [1, "Tamamdır, kapıya yönlendiririm. Kolay gelsin 🙂"]
+    ],
+    files: ["Teklif 2026-142.pdf", "Fiyat listesi.xlsx"],
+    fileNote: "Güncel teklif ve fiyat listesi 👆",
+    fileReply: "Aldım, teşekkürler!",
+    board: {
+      notes: [
+        { kind: "important", title: "Yarın sayım var", body: "Depo 09.00–12.00 arası kapalı olacak.", pinned: true },
+        { kind: "info", title: "Yeni servis saatleri", body: "Akşam servisi 18.15'te kalkıyor." },
+        { kind: "success", title: "Teşekkürler!", body: "Aralık ayını iş kazasız tamamladık." }
+      ],
+      meal: "Mercimek çorbası\nTavuk sote\nPirinç pilavı\nMevsim salata",
+      apps: [["Web mail", "📧"], ["İzin formu", "📝"], ["Stok", "📦"], ["Takvim", "📅"]]
+    },
+    shock: ["Yangın tatbikatı", "Lütfen toplanma alanına geçin.", "Tamam"]
+  },
+  en: {
+    me: "Emma",
+    people: ["Jack · Warehouse", "Olivia · Accounts", "Liam · Production", "Sophie · Sales", "Noah · Service"],
+    status: ["uygun", "uygun", "mesgul", "uygun", "disarida"],
+    talk: [
+      [1, "Morning Emma, is shipment 142 ready?"],
+      [0, "Morning! All packed, just waiting for the delivery note."],
+      [1, "Printing it now 👍"],
+      [0, "Great, the truck arrives at 2 pm."],
+      [1, "Perfect, I'll send it to the gate 🙂"]
+    ],
+    files: ["Quotation 2026-142.pdf", "Price list.xlsx"],
+    fileNote: "Latest quotation and price list 👆",
+    fileReply: "Got them, thank you!",
+    board: {
+      notes: [
+        { kind: "important", title: "Stock count tomorrow", body: "The warehouse is closed from 9 to 12.", pinned: true },
+        { kind: "info", title: "New shuttle times", body: "The evening shuttle leaves at 6:15 pm." },
+        { kind: "success", title: "Thank you!", body: "December was accident-free." }
+      ],
+      meal: "Lentil soup\nChicken sauté\nRice\nGarden salad",
+      apps: [["Web mail", "📧"], ["Leave form", "📝"], ["Stock", "📦"], ["Calendar", "📅"]]
+    },
+    shock: ["Fire drill", "Please go to the assembly point.", "OK"]
+  }
+};
+async function capture(page, name, scale) {
+  const { w, h } = await page.eval("({ w: innerWidth, h: innerHeight })");
+  const r = await page.send("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: w, height: h, scale } });
+  check(`görüntü ${name}`, Boolean(r.result?.data), JSON.stringify(r.error || ""));
+  if (r.result?.data) fs.writeFileSync(`${OUT}/${name}.png`, Buffer.from(r.result.data, "base64"));
+}
+async function store() {
+  let port = 9500;
+  for (const [lang, d] of Object.entries(STORE)) {
+    const server = await startServer(process.cwd(), `store-${lang}`, `sunucu-${lang}`);
+    const bots = await Promise.all(
+      d.people.map(
+        (displayName, i) =>
+          new Promise((res) => {
+            const socket = io("http://127.0.0.1:3847", { transports: ["websocket"] });
+            const bot = { socket, uuid: randomUUID(), displayName };
+            socket.on("connect", () => socket.emit("presence:join", { displayName, clientUuid: bot.uuid, status: d.status[i] }));
+            socket.once("auth:ok", () => res(bot));
+          })
+      )
+    );
+    const admin = bots[0].socket;
+    const set = (key, value) => admin.emitWithAck("board:set", { key, value });
+    await set("notes", d.board.notes);
+    await set("meal", { text: d.board.meal });
+    await set("apps", d.board.apps.map(([name, icon]) => ({ name, icon, kind: "web", url: "https://example.com/" })));
+
+    const me = await new App(d.me, "new45", port++).start();
+    await me.setup("127.0.0.1");
+    await me.main.eval(`window.kobiChat.saveSettings({ language: "${lang}" })`);
+    await until(() => me.main.eval("document.querySelectorAll('.sidebar-peer-btn').length === 5"), 25000);
+    const myUuid = await me.main.eval("window.kobiChat.getSettings().then((s) => s.clientUuid)");
+
+    const talk = async (peerIndex, lines) => {
+      const bot = bots[peerIndex];
+      const page = await me.chat(d.people[peerIndex]);
+      for (const [who, text] of lines) {
+        if (who) {
+          bot.socket.emit("chat:message", { text, displayName: bot.displayName, clientUuid: bot.uuid, peerClientUuid: myUuid, clientMsgId: randomUUID() });
+        } else {
+          await write(page, text);
+        }
+        await page.hasText(text);
+        await wait(300);
+      }
+      return page;
+    };
+    const chat = await talk(1, d.talk);
+    await wait(1500);
+    await capture(chat, `${lang}-chat`, 1.5);
+
+    const files = await talk(3, []);
+    for (const f of d.files) {
+      await dropFile(files, f, "x".repeat(184000));
+      await files.hasText(f);
+    }
+    await write(files, d.fileNote);
+    await files.hasText(d.fileNote);
+    await talk(3, [[1, d.fileReply]]);
+    await wait(1500);
+    await capture(files, `${lang}-files`, 1.5);
+    await capture(me.main, `${lang}-roster`, 1.5);
+
+    await me.main.eval("document.querySelector('.board-handle').click()");
+    const board = await Page.open(me.port, (u) => u.includes("mode=boardDrawer"));
+    await until(() => board.eval("Boolean(document.querySelector('.bd-card'))"));
+    await wait(1500);
+    await capture(board, `${lang}-board`, 1.5);
+    await capture(me.main, `${lang}-roster-open`, 1.5);
+
+    await me.main.eval("window.kobiChat.openSettingsWindow()");
+    const settings = await Page.open(me.port, (u) => u.includes("mode=settings"));
+    await until(() => settings.eval("(() => { const r = document.querySelector('input[name=connMode]'); r?.click(); return Boolean(r); })()"));
+    await settings.eval("document.querySelector('input[name=connMode]').closest('.settings-card').scrollIntoView({ block: 'center' })");
+    await wait(1000);
+    await capture(settings, `${lang}-settings`, 1.5);
+
+    const [title, message, okLabel] = d.shock;
+    await me.main.eval(`window.kobiChat.showShock(${JSON.stringify({ title, message, okLabel })})`);
+    const shock = await Page.open(me.port, (u) => u.startsWith("data:"));
+    if (shock) {
+      await shock.eval("document.body.style.animation='none'");
+      await capture(shock, `${lang}-shock`, 1);
+    }
+    shot(lang);
+    await me.stop();
+    for (const b of bots) b.socket.close();
+    await stop(server);
+  }
+}
+
 const limit = setTimeout(() => {
   check("süre", false, "deneme 8 dakikayı aştı");
   process.exit(1);
 }, 480000);
 try {
-  await { compat, snap }[mode]();
+  await { compat, snap, store }[mode]();
 } catch (e) {
   check("deneme tamamlandı", false, e.stack);
   shot("hata");

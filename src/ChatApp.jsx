@@ -1401,8 +1401,16 @@ export default function ChatApp() {
         setPeerTyping(false);
       }
       setMessages((prev) => {
+        const cmid = msg?.client_msg_id ? String(msg.client_msg_id) : "";
         const existingIdx = prev.findIndex((x) => String(x.id) === String(msg.id));
-        if (existingIdx >= 0) {
+        /**
+         * Yeni kurulan sunucu id'leri 1'den başlatır; açık pencerede eski sunucunun aynı id'li mesajı
+         * durabilir. client_msg_id farklıysa bu başka bir mesajdır, güncelleme sayılmaz.
+         */
+        const sameMessage =
+          existingIdx >= 0 &&
+          (!cmid || !prev[existingIdx].client_msg_id || String(prev[existingIdx].client_msg_id) === cmid);
+        if (sameMessage) {
           const next = prev.map((x, i) =>
             i === existingIdx
               ? { ...x, ...msg, delivery_state: msg.delivery_state ?? x.delivery_state }
