@@ -242,6 +242,24 @@ async function compat() {
   check("anahtarı kayıtlı kişinin eski sürümü uyarı görüyor", Boolean(notice));
   shot("eski-surum-uyarisi");
   await geri.stop();
+
+  /** Bilgisayarı değişen kişi: yeni anahtar reddedilir, sunucu bilgisayarındaki Ayarlar'dan izin verilir. */
+  const keyFile = execSync(`find ${guncel.home}/.config -name identity.json`).toString().trim();
+  check("anahtar dosyası yalnızca kullanıcıya açık", keyFile && (fs.statSync(keyFile).mode & 0o077) === 0, keyFile);
+  fs.rmSync(keyFile);
+  const degisen = await new App("Eski", "new22", 9307).start();
+  check("tanınmayan bilgisayar bağlanamıyor, izin istemesi yazıyor", await degisen.main.hasText("Sunucu bu bilgisayarı tanımadı", 15000));
+  await capture(degisen.main, "izin-bekliyor", 1.5);
+  await yeni.main.eval("window.kobiChat.openSettingsWindow()");
+  const ayarlar = await Page.open(9302, (u) => u.includes("mode=settings"));
+  check("sunucu bilgisayarında izin isteği görünüyor", ayarlar && (await ayarlar.hasText("Kimlik izinleri".toLocaleUpperCase("tr"), 15000)), ayarlar && (await ayarlar.text()));
+  await ayarlar.eval("document.querySelector('.identity-request').closest('.settings-card').scrollIntoView({ block: 'center' })");
+  await capture(ayarlar, "izin-ekrani", 1.5);
+  await ayarlar.eval("document.querySelector('.identity-request button').click()");
+  check("izin verilince kendiliğinden bağlanıyor", await degisen.connected());
+  const d = await degisen.chat("Yeni");
+  check("izin verilen kişinin eski yazışması duruyor", d && (await d.hasText("eski-yeni: ğüşıöç")));
+  await degisen.stop();
   await yeni.stop();
   await stop(server);
 
