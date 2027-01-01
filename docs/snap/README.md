@@ -51,7 +51,7 @@ değer `snap/edge-release.txt` dosyasına `run:` ve `sha256:` olarak yazılır (
 
 `try-desktop.mjs` gerçek GNOME 46 oturumunda (Wayland, sanal ekran) dener: tepsi simgesi ve menüsü, mesaj
 sesi, oturum açılışında başlama, otomatik açılış kapalıyken başlamama. Revizyon 1'de simge yerine üç nokta
-çıkıyordu (`launch.sh` TMPDIR ve `createTray` yeniden gönderme ile düzeldi).
+çıkıyordu (`electron/snap.cjs` createSnapTray ile düzeldi).
 
 Denenmedi: gerçek ekran kartı ve hoparlörü olan bir Linux bilgisayar, Ubuntu 22.04 ve diğer dağıtımlar.
 

@@ -27,4 +27,20 @@ function applySnapAutostart(enabled) {
   }
 }
 
-module.exports = { isSnap, serverDataDir, applySnapAutostart };
+/**
+ * Chromium GNOME'da simgenin resmini geçici dosyaya yazar: masaüstü snap'in /tmp klasörünü göremez, Ubuntu'nun
+ * simge eklentisi de açılışta erken gelen dosya bilgisinde takılır; ikisinde de yerine üç nokta çıkar.
+ * Masaüstü adı "Unity" iken resim dosyasız gönderilir; ad yalnızca simge oluşturulurken değişir.
+ */
+function createSnapTray(create) {
+  const desktop = process.env.XDG_CURRENT_DESKTOP;
+  process.env.XDG_CURRENT_DESKTOP = "Unity";
+  try {
+    return create();
+  } finally {
+    if (desktop === undefined) delete process.env.XDG_CURRENT_DESKTOP;
+    else process.env.XDG_CURRENT_DESKTOP = desktop;
+  }
+}
+
+module.exports = { isSnap, serverDataDir, applySnapAutostart, createSnapTray };

@@ -88,7 +88,7 @@ const trayIcon = () =>
     if (!i || !i.visible || !i.mapped) return null;
     const [x, y] = i.get_transformed_position(); const [w, h] = i.get_transformed_size();
     const pictures = [];
-    const walk = (a) => { if (a.icon_name !== undefined) pictures.push(a.icon_name || a.gicon?.to_string?.() || String(a.gicon)); a.get_children().forEach(walk); };
+    const walk = (a) => { if (a.icon_name !== undefined) pictures.push((a.content && !a.fallback_icon_name && "resim") || a.icon_name || a.gicon?.to_string?.() || String(a.gicon)); a.get_children().forEach(walk); };
     walk(i);
     return { x, y, w, h, pictures };`);
 /** Resim yüklenemezse GNOME üç nokta (image-loading) gösterir. */
@@ -251,13 +251,16 @@ async function main() {
     for (let i = 0; i < times; i++) {
       quiet("pkill", ["-f", "app/kobichat --no-sandbox"]);
       await until(() => !copies().length && !trayIcon());
+      /** Yarısı, bilgisayar yeni açılmış gibi diskten ve yavaş. */
+      const cold = i % 2 === 0;
+      if (cold) quiet("sudo", ["sh", "-c", "sync; echo 3 > /proc/sys/vm/drop_caches"]);
       await wait(500);
       sh("systemd-run", ["--user", "--collect", "/snap/bin/kobichat"]);
       await until(trayIcon);
       const first = realPicture(trayIcon());
       await wait(5000);
       const later = realPicture(trayIcon());
-      log(`INFO  açılış ${i + 1}: simge hemen ${first ? "var" : "yok"}, 5 saniye sonra ${later ? "var" : "yok"}`);
+      log(`INFO  açılış ${i + 1}${cold ? " (soğuk)" : ""}: simge hemen ${first ? "var" : "yok"}, 5 saniye sonra ${later ? "var" : "yok"}`);
       if (later) good++;
     }
     check(`${times} açılışın hepsinde simge görünüyor`, good === times, `${good}/${times}`);

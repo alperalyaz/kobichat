@@ -24,7 +24,7 @@ const { createChatServer, DEFAULT_PORT } = require("../server/chat-server.cjs");
 const { openSettingsStore } = require("./settings-store.cjs");
 const { findLanServers } = require("./lan-scan.cjs");
 const { createIdentity } = require("./identity.cjs");
-const { isSnap, serverDataDir, applySnapAutostart } = require("./snap.cjs");
+const { isSnap, serverDataDir, applySnapAutostart, createSnapTray } = require("./snap.cjs");
 
 /** Kişi listesini öne getiren genel kısayolun varsayılanı. */
 const DEFAULT_GLOBAL_SHORTCUT = "CommandOrControl+Shift+K";
@@ -1144,20 +1144,12 @@ function createTray() {
     return;
   }
   try {
-    tray = new Tray(img);
+    tray = isSnap ? createSnapTray(() => new Tray(img)) : new Tray(img);
     applyTrayPresenceTooltip();
     tray.setContextMenu(buildTrayMenu());
     tray.on("double-click", () => {
       showRosterWindow();
     });
-    /** GNOME açılışta gönderilen resmi kaçırabiliyor ve yerine üç nokta gösteriyor; resim yeniden gönderilir. */
-    if (process.platform === "linux") {
-      for (const ms of [3000, 15000]) {
-        setTimeout(() => {
-          if (tray && !tray.isDestroyed()) tray.setImage(img);
-        }, ms);
-      }
-    }
   } catch (e) {
     console.error("[tray]", e);
   }
