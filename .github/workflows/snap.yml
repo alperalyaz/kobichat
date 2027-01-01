@@ -4,7 +4,7 @@ name: Snap package
 on:
   push:
     branches: ['bekleyen/snap*']
-    paths-ignore: ['docs/**', '**.md', 'snap/edge-release.txt', '.github/workflows/snap-edge.yml', 'scripts/snap/store-*']
+    paths-ignore: ['docs/**', '**.md', 'snap/edge-release.txt', '.github/workflows/snap-edge.yml', 'scripts/snap/store-*', 'scripts/snap/try-desktop.mjs', '.github/workflows/snap-desktop.yml']
   workflow_dispatch:
 
 permissions:

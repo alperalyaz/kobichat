@@ -1,0 +1,67 @@
+# Denenmiş snap'i gerçek GNOME oturumunda dener (tepsi, ses, oturum açılışı). Hiçbir yere yüklemez.
+name: Snap on a GNOME desktop
+
+on:
+  push:
+    branches: ['bekleyen/snap*']
+    paths: ['scripts/snap/try-desktop.mjs', '.github/workflows/snap-desktop.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: snap-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --omit=dev
+
+      - name: GNOME desktop
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
+            ubuntu-session gnome-shell gnome-shell-extension-appindicator gnome-shell-extension-ubuntu-dock yaru-theme-gnome-shell \
+            yaru-theme-icon yaru-theme-gtk xwayland dbus-user-session libpam-systemd pipewire pipewire-pulse wireplumber pulseaudio-utils \
+            xdg-desktop-portal-gnome xdg-desktop-portal-gtk xdg-user-dirs language-pack-tr language-pack-gnome-tr fonts-ubuntu \
+            fonts-noto-color-emoji libgl1-mesa-dri
+          sudo locale-gen tr_TR.UTF-8
+          # Ekransız makine: GNOME'a sanal ekran verilir; --unsafe-mode denemenin simgeyi bulup tıklaması için.
+          sudo mkdir -p "/etc/systemd/user/org.gnome.Shell@wayland.service.d"
+          printf '[Service]\nExecStart=\nExecStart=/usr/bin/gnome-shell --headless --virtual-monitor 1920x1080 --unsafe-mode\n' \
+            | sudo tee "/etc/systemd/user/org.gnome.Shell@wayland.service.d/deneme.conf"
+          mkdir -p ~/.config && echo yes > ~/.config/gnome-initial-setup-done
+          ls /etc/xdg/autostart
+          loginctl list-sessions || true
+
+      - name: The snap that is on edge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(sed -n 's/^run: *//p' snap/edge-release.txt); sum=$(sed -n 's/^sha256: *//p' snap/edge-release.txt)
+          gh run download "$run" -n kobichat-snap
+          echo "$sum  kobichat.snap" | sha256sum --check
+          sudo snap install --dangerous ./kobichat.snap
+
+      - name: Try it
+        run: mkdir -p out && OUT="$PWD/out" node scripts/snap/try-desktop.mjs
+
+      - name: Logs
+        if: always()
+        run: |
+          sudo journalctl --no-pager -b _UID=$(id -u) > out/kullanici.log || true
+          sudo journalctl --no-pager -b -u 'masaustu*' > out/oturum.log || true
+          sudo journalctl -k --no-pager | grep -i DENIED | grep -i kobichat | sed -E 's/.*apparmor=/apparmor=/; s/pid=[0-9]+//' | sort | uniq -c | sort -rn | head -40 | tee out/denials.txt || true
+          grep -iE "kobichat|appindicator|gnome-shell.*(error|fail)" out/kullanici.log | tail -40 || true
+          cat out/sonuc.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: try-desktop, path: out, retention-days: 7 }
