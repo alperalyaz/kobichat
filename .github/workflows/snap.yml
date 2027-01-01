@@ -4,7 +4,7 @@ name: Snap package
 on:
   push:
     branches: ['bekleyen/snap*']
-    paths-ignore: ['docs/**', '**.md', 'snap/edge-release.txt', '.github/workflows/snap-edge.yml', 'scripts/snap/store-*', 'scripts/snap/try-desktop.mjs', '.github/workflows/snap-desktop.yml']
+    paths-ignore: ['docs/**', '**.md', 'snap/edge-release.txt', '.github/workflows/snap-edge.yml', 'scripts/snap/store-*']
   workflow_dispatch:
 
 permissions:
@@ -77,6 +77,10 @@ jobs:
     needs: build
     uses: ./.github/workflows/snap-try.yml
     with: { mode: snap }
+
+  desktop:
+    needs: build
+    uses: ./.github/workflows/snap-desktop.yml
 
   # Mağaza sayfası için gerçek pencerelerin görüntüleri (scripts/snap/store-compose.py birleştirir).
   store:

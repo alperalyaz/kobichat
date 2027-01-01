@@ -1,18 +1,11 @@
-# Denenmiş snap'i gerçek GNOME oturumunda dener (tepsi, ses, oturum açılışı). Hiçbir yere yüklemez.
+# Derlenen snap'i gerçek GNOME oturumunda dener (tepsi, ses, oturum açılışı). Hiçbir yere yüklemez.
 name: Snap on a GNOME desktop
 
 on:
-  push:
-    branches: ['bekleyen/snap*']
-    paths: ['scripts/snap/try-desktop.mjs', '.github/workflows/snap-desktop.yml']
+  workflow_call:
 
 permissions:
   contents: read
-  actions: read
-
-concurrency:
-  group: snap-desktop-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   desktop:
@@ -47,14 +40,9 @@ jobs:
           ls /etc/xdg/autostart
           loginctl list-sessions || true
 
-      - name: The snap that is on edge
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          run=$(sed -n 's/^run: *//p' snap/edge-release.txt); sum=$(sed -n 's/^sha256: *//p' snap/edge-release.txt)
-          gh run download "$run" -n kobichat-snap
-          echo "$sum  kobichat.snap" | sha256sum --check
-          sudo snap install --dangerous ./kobichat.snap
+      - uses: actions/download-artifact@v4
+        with: { name: kobichat-snap }
+      - run: sudo snap install --dangerous ./kobichat.snap
 
       - name: Try it
         run: mkdir -p out && OUT="$PWD/out" node scripts/snap/try-desktop.mjs ${{ matrix.part }}

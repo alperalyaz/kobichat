@@ -87,7 +87,12 @@ const trayIcon = () =>
   shell(`const i = Object.entries(Main.panel.statusArea).find(([k]) => k.startsWith("appindicator-"))?.[1];
     if (!i || !i.visible || !i.mapped) return null;
     const [x, y] = i.get_transformed_position(); const [w, h] = i.get_transformed_size();
-    return { x, y, w, h };`);
+    const pictures = [];
+    const walk = (a) => { if (a.icon_name !== undefined) pictures.push(a.icon_name || a.gicon?.to_string?.() || String(a.gicon)); a.get_children().forEach(walk); };
+    walk(i);
+    return { x, y, w, h, pictures };`);
+/** Resim yüklenemezse GNOME üç nokta (image-loading) gösterir. */
+const realPicture = (icon) => icon?.pictures.length > 0 && !icon.pictures.some((p) => !p || /image-loading|null|undefined/.test(p));
 
 async function login(n) {
   fs.writeFileSync(`${OUT}/oturum-${n}.log`, "");
@@ -97,7 +102,7 @@ async function login(n) {
   if (!ready) throw new Error(`GNOME oturumu açılmadı: ${until.error}`);
   log(`INFO  oturum ${n} açıldı: ${sh("gnome-shell", ["--version"])}, ${quiet("loginctl", ["list-sessions", "--no-legend"]).replace(/\s+/g, " ")}`);
   await until(() => quiet("pactl", ["info"]).includes("Server Name"));
-  quiet("pactl", ["load-module", "module-null-sink", "sink_name=hoparlor"]);
+  check(`oturum ${n}: sanal hoparlör takıldı`, /^\d+$/.test(quiet("pactl", ["load-module", "module-null-sink", "sink_name=hoparlor"])), quiet("pactl", ["info"]));
   quiet("pactl", ["set-default-sink", "hoparlor"]);
   shell(`if (Main.overview.visible) Main.overview.hide(); return true;`);
   /** Fare ve klavye program açılmadan takılı olmalı; sınama: Ubuntu'nun kendi Etkinlikler düğmesi. */
@@ -161,11 +166,14 @@ async function main() {
   await until(async () => (await fetch("http://127.0.0.1:3847/api/server-meta")).ok);
   const peer = { uuid: randomUUID(), name: "Murat" };
   const socket = io("http://127.0.0.1:3847", { transports: ["websocket"] });
-  let online = "";
-  socket.on("presence:roster", (data) => (online = JSON.stringify(data)));
+  let online = [];
+  socket.on("presence:roster", (data) => (online = Array.isArray(data) ? data : Object.values(data).find(Array.isArray)));
   socket.on("connect", () => socket.emit("presence:join", { displayName: peer.name, clientUuid: peer.uuid, status: "uygun" }));
-  const snapOnline = () => online.includes("Elif");
+  const snapOnline = () => online.some((u) => u.displayName === "Elif" && u.online);
 
+  /** Makinenin eski kullanıcı oturumu yeni kurulan ses servislerini bilmez. */
+  quiet("sudo", ["loginctl", "terminate-user", USER]);
+  await until(() => !fs.existsSync(bus), 30000);
   await login(1);
   let app = await openWithTools();
   await wait(6000);
@@ -184,12 +192,14 @@ async function main() {
   const host = await until(() => app("window.kobiChat.getSettings().then((s) => s.remoteHost)"), 15000);
   check("bulunan sunucu sorusu onaylanıyor", Boolean(host));
   await app(`window.kobiChat.saveSettings({ displayName: "Elif", language: "tr", remoteHost: "127.0.0.1", remotePort: 3847, serverMode: "remote" })`);
-  check("Wayland oturumunda sunucuya bağlanıyor", await until(snapOnline), online);
+  check("Wayland oturumunda sunucuya bağlanıyor", await until(snapOnline), JSON.stringify(online));
   log(`INFO  pencereler: ${JSON.stringify(windows())}`);
 
   log(`INFO  üst çubuk: ${JSON.stringify(shell(`return { ext: Main.extensionManager.getUuids().map((u) => [u, Main.extensionManager.lookup(u).state, Main.extensionManager.lookup(u).error]), alanlar: Object.entries(Main.panel.statusArea).map(([k, i]) => [k, i.visible, i.width]) };`))}`);
   let icon = await until(trayIcon);
-  check("saat yanında simge görünüyor", icon?.w > 5 && icon?.h > 5, JSON.stringify(icon));
+  icon = (await until(() => { const i = trayIcon(); return realPicture(i) && i; }, 10000)) || icon;
+  check("saat yanında KobiChat'in simgesi görünüyor", icon?.w > 5 && realPicture(icon), JSON.stringify(icon));
+  log(`INFO  simge: ${JSON.stringify(icon)}`);
   shot("simge");
 
   if (part === "acilis") await startup();
@@ -202,7 +212,7 @@ async function main() {
   const before = await loudest(1500);
   const after = await loudest(4000, () => socket.emit("chat:message", { text: "Merhaba Elif", displayName: peer.name, clientUuid: peer.uuid, peerClientUuid: uuid, clientMsgId: randomUUID() }));
   fs.writeFileSync(`${OUT}/mesaj-sesi.s16`, after.raw);
-  check("mesaj gelince hoparlöre ses gidiyor", before.peak < 0.001 && after.peak > 0.01, `önce ${before.peak} (${before.seconds} sn), sonra ${after.peak} (${after.seconds} sn)`);
+  check("mesaj gelince hoparlöre ses gidiyor", before.seconds > 1 && before.peak < 0.001 && after.peak > 0.01, `önce ${before.peak} (${before.seconds} sn), sonra ${after.peak} (${after.seconds} sn)`);
   log(`INFO  ses düzeyi: önce ${before.peak.toFixed(4)}, mesajla ${after.peak.toFixed(4)}`);
   shot("mesaj-geldi");
 
@@ -237,7 +247,7 @@ async function main() {
   await login(2);
   check("yeni oturumda KobiChat kendiliğinden açılıp bağlanıyor", await until(snapOnline, 60000), copies().join(" | "));
   check("tek kopya çalışıyor", copies().length === 1, copies().join(" | "));
-  check("yeni oturumda simge yine görünüyor", Boolean(await until(trayIcon)));
+  check("yeni oturumda simge yine görünüyor", Boolean(await until(() => realPicture(trayIcon()))));
   await wait(2000);
   shot("kendiliginden-acildi");
 
