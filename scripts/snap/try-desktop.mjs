@@ -1,7 +1,7 @@
 /**
  * Snap'i gerçek GNOME oturumunda (Wayland) dener: tepsi simgesi, ses, oturum açılışında başlama.
  * GitHub'ın Ubuntu makinesinde çalışır (snap-desktop.yml); fare ve klavye GNOME'un sanal aygıtlarıdır.
- *   node scripts/snap/try-desktop.mjs kullanim|acilis      Ortam: OUT = çıktı klasörü.
+ *   node scripts/snap/try-desktop.mjs kullanim|acilis|simge      Ortam: OUT = çıktı klasörü.
  */
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -203,6 +203,7 @@ async function main() {
   shot("simge");
 
   if (part === "acilis") await startup();
+  else if (part === "simge") await restarts();
   else await usage();
   socket.close();
   server.kill();
@@ -239,6 +240,26 @@ async function main() {
       shot("geri-geldi");
     }
   }
+  }
+
+  /** Resim bazen kaçıyordu: program defalarca açılır, her seferinde simgeye bakılır. */
+  async function restarts() {
+    const times = 10;
+    let good = 0;
+    for (let i = 0; i < times; i++) {
+      quiet("pkill", ["-f", "app/kobichat --no-sandbox"]);
+      await until(() => !copies().length && !trayIcon());
+      await wait(500);
+      sh("systemd-run", ["--user", "--collect", "/snap/bin/kobichat"]);
+      await until(trayIcon);
+      const first = realPicture(trayIcon());
+      await wait(5000);
+      const later = realPicture(trayIcon());
+      log(`INFO  açılış ${i + 1}: simge hemen ${first ? "var" : "yok"}, 5 saniye sonra ${later ? "var" : "yok"}`);
+      if (later) good++;
+    }
+    check(`${times} açılışın hepsinde simge görünüyor`, good === times, `${good}/${times}`);
+    shot("son-acilis");
   }
 
   async function startup() {

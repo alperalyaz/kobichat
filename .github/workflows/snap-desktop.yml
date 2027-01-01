@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { part: [kullanim, acilis] }
+      matrix: { part: [kullanim, acilis, simge] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

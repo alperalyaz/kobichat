@@ -1150,6 +1150,14 @@ function createTray() {
     tray.on("double-click", () => {
       showRosterWindow();
     });
+    /** GNOME açılışta gönderilen resmi kaçırabiliyor ve yerine üç nokta gösteriyor; resim yeniden gönderilir. */
+    if (process.platform === "linux") {
+      for (const ms of [3000, 15000]) {
+        setTimeout(() => {
+          if (tray && !tray.isDestroyed()) tray.setImage(img);
+        }, ms);
+      }
+    }
   } catch (e) {
     console.error("[tray]", e);
   }
