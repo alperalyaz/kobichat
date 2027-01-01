@@ -40,9 +40,11 @@ denemelerini çalıştırır.
 - Trafik şifreli değildir. Ağı dinleyen ya da sahte sunucu kuran biri mesajları görebilir.
 - Görünen ad serbesttir; biri aynı adı seçebilir, ama eski yazışmaya erişemez.
 
-## Durum (2026-12-30)
-Mağazaya yüklenmedi, `kobichat` adı kaydedilmedi. Denenen paket: GitHub çalışması 52786949749,
-sha256 `d94ed6654a2aa1dcd5b6380d6c7d67be48e961fe0ff0bb02207a0ab10c3b9be8`.
+## Durum (2027-01-01)
+1.14.0, revizyon 1 yalnız `edge` kanalında, mağazada özel (Private). `kobichat` adı Canonical incelemesinde.
+Yüklenen paket: GitHub çalışması 52788679239,
+sha256 `e196f7dc5069d4728bb6e7c0e94a2d61209df2511784710f9c1a9e55ae4afb0d`.
+Mağaza anahtarı (`SNAPCRAFT_STORE_CREDENTIALS`) 2027-01-08'de sona erer.
 
 Yükleme yalnızca açık onayla: `scripts/snap/store-login.py` (girişi hesap sahibi yapar), sonra bu iki
 değer `snap/edge-release.txt` dosyasına `run:` ve `sha256:` olarak yazılır (`snap-edge.yml` çalışır).
