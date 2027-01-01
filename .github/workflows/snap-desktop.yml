@@ -17,7 +17,10 @@ concurrency:
 jobs:
   desktop:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: { part: [kullanim, acilis] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,12 +34,15 @@ jobs:
             ubuntu-session gnome-shell gnome-shell-extension-appindicator gnome-shell-extension-ubuntu-dock yaru-theme-gnome-shell \
             yaru-theme-icon yaru-theme-gtk xwayland dbus-user-session libpam-systemd pipewire pipewire-pulse wireplumber pulseaudio-utils \
             xdg-desktop-portal-gnome xdg-desktop-portal-gtk xdg-user-dirs language-pack-tr language-pack-gnome-tr fonts-ubuntu \
-            fonts-noto-color-emoji libgl1-mesa-dri
+            fonts-noto-color-emoji libgl1-mesa-dri \
+            adwaita-icon-theme librsvg2-common gir1.2-dbusmenu-glib-0.4 gnome-control-center-data ubuntu-wallpapers
           sudo locale-gen tr_TR.UTF-8
           # Ekransız makine: GNOME'a sanal ekran verilir; --unsafe-mode denemenin simgeyi bulup tıklaması için.
           sudo mkdir -p "/etc/systemd/user/org.gnome.Shell@wayland.service.d"
           printf '[Service]\nExecStart=\nExecStart=/usr/bin/gnome-shell --headless --virtual-monitor 1920x1080 --unsafe-mode\n' \
             | sudo tee "/etc/systemd/user/org.gnome.Shell@wayland.service.d/deneme.conf"
+          sudo update-locale LANG=tr_TR.UTF-8
+          mkdir -p ~/.config/environment.d && echo LANG=tr_TR.UTF-8 > ~/.config/environment.d/dil.conf
           mkdir -p ~/.config && echo yes > ~/.config/gnome-initial-setup-done
           ls /etc/xdg/autostart
           loginctl list-sessions || true
@@ -51,7 +57,7 @@ jobs:
           sudo snap install --dangerous ./kobichat.snap
 
       - name: Try it
-        run: mkdir -p out && OUT="$PWD/out" node scripts/snap/try-desktop.mjs
+        run: mkdir -p out && OUT="$PWD/out" node scripts/snap/try-desktop.mjs ${{ matrix.part }}
 
       - name: Logs
         if: always()
@@ -64,4 +70,4 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: try-desktop, path: out, retention-days: 7 }
+        with: { name: "try-desktop-${{ matrix.part }}", path: out, retention-days: 7 }

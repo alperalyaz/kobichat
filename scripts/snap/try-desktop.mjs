@@ -1,7 +1,7 @@
 /**
  * Snap'i gerçek GNOME oturumunda (Wayland) dener: tepsi simgesi, ses, oturum açılışında başlama.
  * GitHub'ın Ubuntu makinesinde çalışır (snap-desktop.yml); fare ve klavye GNOME'un sanal aygıtlarıdır.
- * Ortam: OUT = çıktı klasörü. Oturumu kendisi açıp kapatır.
+ *   node scripts/snap/try-desktop.mjs kullanim|acilis      Ortam: OUT = çıktı klasörü.
  */
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { io } from "socket.io-client";
 
 const { OUT, USER, HOME } = process.env;
+const part = process.argv[2];
 const uid = process.getuid();
 const bus = `/run/user/${uid}/bus`;
 const env = { ...process.env, XDG_RUNTIME_DIR: `/run/user/${uid}`, DBUS_SESSION_BUS_ADDRESS: `unix:path=${bus}` };
@@ -164,16 +165,29 @@ async function main() {
   await wait(6000);
   shot("ilk-acilis");
   await pressEnter();
+  await wait(1500);
+  shot("enter-sonrasi");
+  const dialog = shell(`const w = global.get_window_actors().map((a) => a.meta_window).find((w) => w.get_transient_for());
+    if (!w) return null; const r = w.get_frame_rect(); return { x: r.x, y: r.y, w: r.width, h: r.height, focus: w.has_focus() };`);
+  log(`INFO  Enter'dan sonra soru penceresi: ${JSON.stringify(dialog)}`);
+  if (dialog) await click(dialog.x + dialog.w / 4, dialog.y + dialog.h - 22);
   const host = await until(() => app("window.kobiChat.getSettings().then((s) => s.remoteHost)"), 15000);
-  check("bulunan sunucu sorusu klavyeyle onaylanıyor", Boolean(host));
+  check("bulunan sunucu sorusu onaylanıyor", Boolean(host));
   await app(`window.kobiChat.saveSettings({ displayName: "Elif", language: "tr", remoteHost: "127.0.0.1", remotePort: 3847, serverMode: "remote" })`);
   check("Wayland oturumunda sunucuya bağlanıyor", await until(snapOnline), online);
   log(`INFO  pencereler: ${JSON.stringify(windows())}`);
 
+  log(`INFO  üst çubuk: ${JSON.stringify(shell(`return { ext: Main.extensionManager.getUuids().map((u) => [u, Main.extensionManager.lookup(u).state, Main.extensionManager.lookup(u).error]), alanlar: Object.entries(Main.panel.statusArea).map(([k, i]) => [k, i.visible, i.width]) };`))}`);
   let icon = await until(trayIcon);
   check("saat yanında simge görünüyor", icon?.w > 5 && icon?.h > 5, JSON.stringify(icon));
   shot("simge");
 
+  if (part === "acilis") await startup();
+  else await usage();
+  socket.close();
+  server.kill();
+
+  async function usage() {
   const uuid = await app("window.kobiChat.getSettings().then((s) => s.clientUuid)");
   const before = await loudest(1500);
   const after = await loudest(4000, () => socket.emit("chat:message", { text: "Merhaba Elif", displayName: peer.name, clientUuid: peer.uuid, peerClientUuid: uuid, clientMsgId: randomUUID() }));
@@ -205,7 +219,9 @@ async function main() {
       shot("geri-geldi");
     }
   }
+  }
 
+  async function startup() {
   await logout(1);
   check("oturum kapanınca karşıda çevrimdışı görünüyor", await until(() => !snapOnline()));
   await login(2);
@@ -225,8 +241,7 @@ async function main() {
   await login(3);
   await wait(25000);
   check("otomatik açılış kapalıyken açılmıyor", !copies().length, copies().join(" | "));
-  socket.close();
-  server.kill();
+  }
 }
 
 const limit = setTimeout(() => {
