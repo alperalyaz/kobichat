@@ -210,7 +210,9 @@ async function main() {
 
   async function usage() {
   const uuid = await app("window.kobiChat.getSettings().then((s) => s.clientUuid)");
-  const before = await loudest(1500);
+  /** Bağlantı sesi bitene kadar beklenir. */
+  let before;
+  for (let i = 0; i < 6 && !(before?.peak < 0.001); i++) before = await loudest(1500);
   const after = await loudest(4000, () => socket.emit("chat:message", { text: "Merhaba Elif", displayName: peer.name, clientUuid: peer.uuid, peerClientUuid: uuid, clientMsgId: randomUUID() }));
   fs.writeFileSync(`${OUT}/mesaj-sesi.s16`, after.raw);
   check("mesaj gelince hoparlöre ses gidiyor", before.seconds > 1 && before.peak < 0.001 && after.peak > 0.01, `önce ${before.peak} (${before.seconds} sn), sonra ${after.peak} (${after.seconds} sn)`);

@@ -49,6 +49,10 @@ Mağaza anahtarı (`SNAPCRAFT_STORE_CREDENTIALS`) 2027-01-08'de sona erer.
 Yükleme yalnızca açık onayla: `scripts/snap/store-login.py` (girişi hesap sahibi yapar), sonra bu iki
 değer `snap/edge-release.txt` dosyasına `run:` ve `sha256:` olarak yazılır (`snap-edge.yml` çalışır).
 
-Denenmedi: gerçek masaüstünde tepsi simgesi, ses, oturum açılışında başlama ve Wayland.
+`try-desktop.mjs` gerçek GNOME 46 oturumunda (Wayland, sanal ekran) dener: tepsi simgesi ve menüsü, mesaj
+sesi, oturum açılışında başlama, otomatik açılış kapalıyken başlamama. Revizyon 1'de simge yerine üç nokta
+çıkıyordu (`launch.sh` TMPDIR ve `createTray` yeniden gönderme ile düzeldi).
+
+Denenmedi: gerçek ekran kartı ve hoparlörü olan bir Linux bilgisayar, Ubuntu 22.04 ve diğer dağıtımlar.
 
 Görseller: `try-linux.mjs store` + `store-compose.py` → `store-pictures/`.
