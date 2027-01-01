@@ -41,9 +41,9 @@ denemelerini çalıştırır.
 - Görünen ad serbesttir; biri aynı adı seçebilir, ama eski yazışmaya erişemez.
 
 ## Durum (2027-01-01)
-1.14.0, revizyon 1 yalnız `edge` kanalında, mağazada özel (Private). `kobichat` adı Canonical incelemesinde.
-Yüklenen paket: GitHub çalışması 52788679239,
-sha256 `e196f7dc5069d4728bb6e7c0e94a2d61209df2511784710f9c1a9e55ae4afb0d`.
+1.14.0, revizyon 2 yalnız `edge` kanalında, mağazada özel (Private). `kobichat` adı Canonical incelemesinde.
+Yüklenen paket: GitHub çalışması 53163313748,
+sha256 `c71009570b77e632cedf13a268b3885a008a8684d7df0cdd9326d2bdb93022aa`.
 Mağaza anahtarı (`SNAPCRAFT_STORE_CREDENTIALS`) 2027-01-08'de sona erer.
 
 Yükleme yalnızca açık onayla: `scripts/snap/store-login.py` (girişi hesap sahibi yapar), sonra bu iki
