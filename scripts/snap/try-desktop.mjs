@@ -100,6 +100,12 @@ async function login(n) {
   quiet("pactl", ["load-module", "module-null-sink", "sink_name=hoparlor"]);
   quiet("pactl", ["set-default-sink", "hoparlor"]);
   shell(`if (Main.overview.visible) Main.overview.hide(); return true;`);
+  /** Fare ve klavye program açılmadan takılı olmalı; sınama: Ubuntu'nun kendi Etkinlikler düğmesi. */
+  await wait(1000);
+  await pressEnter();
+  await click(36, 16);
+  check(`oturum ${n}: sanal fare çalışıyor`, await until(() => shell("return Main.overview.visible;"), 5000));
+  shell(`Main.overview.hide(); return true;`);
 }
 async function logout(n) {
   quiet("gnome-session-quit", ["--logout", "--no-prompt"]);
@@ -170,7 +176,11 @@ async function main() {
   const dialog = shell(`const w = global.get_window_actors().map((a) => a.meta_window).find((w) => w.get_transient_for());
     if (!w) return null; const r = w.get_frame_rect(); return { x: r.x, y: r.y, w: r.width, h: r.height, focus: w.has_focus() };`);
   log(`INFO  Enter'dan sonra soru penceresi: ${JSON.stringify(dialog)}`);
-  if (dialog) await click(dialog.x + dialog.w / 4, dialog.y + dialog.h - 22);
+  if (dialog) {
+    await click(dialog.x + dialog.w / 4, dialog.y + dialog.h - 22);
+    await wait(1500);
+    shot("tamam-sonrasi");
+  }
   const host = await until(() => app("window.kobiChat.getSettings().then((s) => s.remoteHost)"), 15000);
   check("bulunan sunucu sorusu onaylanıyor", Boolean(host));
   await app(`window.kobiChat.saveSettings({ displayName: "Elif", language: "tr", remoteHost: "127.0.0.1", remotePort: 3847, serverMode: "remote" })`);
